@@ -1,17 +1,18 @@
 # platform-harness テンプレートガイド
 
-スペック駆動開発（AIコーディングエージェント）＋ AWS開発のためのDevcontainerスターターテンプレートの使い方ガイドです。
+スペック駆動開発（AIコーディングエージェント）のためのDevcontainerスターターテンプレートの使い方ガイドです。特定のクラウドや言語に結びつけず、プロダクトの技術スタックは利用者が決めて追加します。
 
 ## このテンプレートについて
 
 以下をすぐに使える状態で提供します:
 
-- **Devcontainer環境**: AIコーディングエージェント・AWS CLI・CDK・SAM CLI・GitHub CLIを利用可能
+- **Devcontainer環境**: AIコーディングエージェント・GitHub CLI・ハーネスの道具（uv・ruff・basedpyright）を利用可能
 - **スペック駆動開発**: AGENTS.md、Claude Code / Codex / Kiroアダプタ、docs/ひな形、ステアリング、スキル一式
 - **ローカル品質ゲート**: GitHub ActionsやLLM headless modeへ依存せず、全員が同じ検証を1コマンド実行可能
-- **AWS認証**: `~/.aws/` バインドマウントによる AWS Profile 認証
 
-SDDプロセスの正典はハーネス中立の `AGENTS.md` にあり、各AIコーディングエージェント(ハーネス)固有の運用差分はアダプタが定義します(換装の構想と経緯は `docs/ideas/harness-swap.md` を参照)。
+この配布物は [platform-harness-template](https://github.com/kanan4gh/platform-harness-template) から提供され、正典と変更受付は [platform-harness](https://github.com/kanan4gh/platform-harness) で管理します。
+
+SDDプロセスの正典はハーネス中立の `AGENTS.md` にあり、各AIコーディングエージェント(ハーネス)固有の運用差分はアダプタが定義します。正典の構想と履歴はplatform-harness側で管理します。
 
 ### ハーネスの選択
 
@@ -37,47 +38,22 @@ GitHub Actionsは`workflow_dispatch`だけの任意ミラーで、PRやpushで�
 
 - [Docker](https://www.docker.com/) がインストールされていること
 - [VSCode](https://code.visualstudio.com/) + [Dev Containers 拡張](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers) がインストールされていること
-- AWS Profile が `~/.aws/` に設定されていること（`aws configure` 等で設定済みであること）
 
 ## セットアップ手順
 
 ### 1. テンプレートからリポジトリを作成
 
-GitHub の「Use this template」ボタンから新しいリポジトリを作成します。
+[platform-harness-template](https://github.com/kanan4gh/platform-harness-template) の「Use this template」ボタンから新しいリポジトリを作成します。正典への変更提案や不具合報告は [platform-harness](https://github.com/kanan4gh/platform-harness) で行います。
 
-### 2. AWS設定をカスタマイズ
-
-`.devcontainer/devcontainer.json` を開き、以下を自分の環境に合わせて変更します:
-
-```json
-"containerEnv": {
-  "AWS_PROFILE": "your-profile",      // ← 使用するAWS Profileに変更
-  "AWS_REGION": "ap-northeast-1",     // ← 使用するリージョンに変更
-  "AWS_DEFAULT_REGION": "ap-northeast-1"
-}
-```
-
-### 3. devcontainerを開く
+### 2. devcontainerを開く
 
 VSCode でリポジトリを開き、「Reopen in Container」を実行します。
 
 postCreate.sh が自動実行され、以下がインストールされます:
 - uv（Pythonパッケージマネージャー）
 - ruff・basedpyright
-- AWS CDK
-- AWS SAM CLI
 
-### 4. AWS接続を確認
-
-```bash
-aws sts get-caller-identity
-```
-
-### 5. AGENTS.md をカスタマイズ
-
-`AGENTS.md` のプロダクト固有層・技術スタック固有層をプロダクトに合わせて書き換えます(ハーネス固有の運用を変える場合のみアダプタファイルも調整します)。
-
-### 6. プロジェクトをセットアップ
+### 3. プロジェクトをセットアップ
 
 選択したAIコーディングエージェントでsetup-projectを実行します。呼び出し方は各アダプタを参照してください。
 
@@ -85,20 +61,25 @@ aws sts get-caller-identity
 /setup-project
 ```
 
-対話的に `docs/` 以下の6つのドキュメントを作成します。
+対話的に `docs/` 以下の6つのドキュメントを作成します。プロダクトの情報(概要・目的等)は `AGENTS.md` に書かず、これらのドキュメント(概要はPRD)に書きます。技術スタックは `docs/architecture.md` に書き、AGENTS.md には書きません(品質ゲートはハーネスの道具だけで動きます)。`feature/setup-project` ブランチ上で、承認したドキュメントごとにコミットし、最後にローカル品質ゲートを実行し、確認のうえpush・PR作成を行います(GitHub Issueとステアリングは作りません)。ハーネスのアダプタのカスタマイズ等を未コミットのまま実行した場合は、ブランチ作成の直後に独立のコミットになります。手順の正は `docs/procedures/setup-project.md` です。
+
+setup-project のPRをマージした後は、add-feature で機能を実装します。プロダクトの道具の設定(`pyproject.toml`、`.devcontainer/`、`.mcp.json.example` 等)は、技術スタックの切り替えという独立の作業にせず、それを初めて使う機能の作業に含めます(`docs/procedures/add-feature.md` の「プロダクトの道具の導入」)。
+
+### 4. 配布物を外す・変えるとき
+
+配布物は残すのが既定です。外すときは、`docs/procedures/derived-customization.md` の判断基準と修正箇所の一覧に従います。正典から意図的に変えた箇所は `docs/derived-deviations.md` に記録し、次に正典の新しい版を取り込むときに使います(記録する範囲も同じ手順書にあります)。
 
 ## 含まれるツール
 
 | ツール | 用途 |
 |--------|------|
 | AIコーディングエージェント(Claude Code等) | AI駆動開発 |
-| AWS CLI | AWSリソース操作 |
-| AWS CDK | IaC（インフラのコード化） |
-| AWS SAM CLI | サーバーレス開発・デプロイ |
 | GitHub CLI | PR・Issue管理 |
 | uv | Pythonパッケージ管理 |
 | ruff | Pythonリンター |
 | basedpyright | Python型チェッカー |
+
+uv・ruff・basedpyright はハーネスの道具で、プロダクトの技術スタックにかかわらず使います。プロダクトの道具は `docs/architecture.md` に書き、この表には足しません。
 
 ## スペック駆動開発フロー
 

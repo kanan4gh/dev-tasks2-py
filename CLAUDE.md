@@ -1,6 +1,6 @@
 # プロジェクトメモリ（Claude Code アダプタ）
 
-SDDプロセスの正典は AGENTS.md にある(下記でインポート)。本ファイルは **Claude Code 固有の運用差分のみ**を定義するハーネスアダプタである(換装の構想と経緯は `docs/ideas/harness-swap.md` を参照)。
+SDDプロセスの正典は AGENTS.md にある(下記でインポート)。本ファイルは **Claude Code 固有の運用差分のみ**を定義するハーネスアダプタである(換装の構想と経緯は [platform-harnessのharness-swap.md](https://github.com/kanan4gh/platform-harness/blob/main/docs/ideas/harness-swap.md) を参照)。
 
 @AGENTS.md
 
@@ -33,12 +33,12 @@ MCP サーバーは LLM の「ツール層」として、外部システムへ�
 - **プラットフォーム層**: ユーザー設定（全プロジェクト共通）に配置。GitHub、ファイルシステム等。
 - **プロジェクト固有層**: `.mcp.json`（リポジトリ直下）に配置。プロジェクトの技術スタックに応じて選択。
 
-詳細は `docs/ideas/harness-engineering.md` のツール層セクションを参照。
+詳細は [platform-harnessのharness-engineering.md](https://github.com/kanan4gh/platform-harness/blob/main/docs/ideas/harness-engineering.md) のツール層セクションを参照。
 
 ## 機構による担保（参考）
 
 以下はプロンプトではなく機構で強制される(詳細は `.claude/README.md`):
 
 - **フック**: Stopフックは使わず、実装編集が続いた際のtasklist更新リマインド(PostToolUseフック)だけを非強制で使う
-- **状態遷移**: 明示的な中断・再開・完了は`python3 scripts/steering_state.py pause / resume / complete`で記録する
+- **状態遷移**: 明示的な中断・再開・完了は`python3 scripts/steering_state.py pause / resume / finish`で記録する
 - **パーミッション**: 読み取り・検証系のみ自動、書き込み系は都度確認(settings.json)

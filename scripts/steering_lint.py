@@ -1,22 +1,28 @@
 """ステアリング規律の状態対応lint CLI。
 
 `.steering/[YYYYMMDD]-*/` を1回走査し、全ディレクトリへ通常規則を適用する。
-`--require-complete` 指定時は、同じ走査の中で対象1件だけに完了規則G1を追加する。
+`--require-complete` 指定時は、同じ走査の中で完了対象に完了規則G1を追加する。
 
-- C1: 必須ファイル（軽量パスではdesign.mdを省略可）
+- C1: 必須ファイル（complete相当で完了検査の対象でない履歴だけdesign.mdの欠落を許す）
 - C2: requirements.mdのGitHub Issue URL
 - C3: tasklist.mdの作業状態と未完了タスクの整合性
 - C4: complete相当tasklistの振り返り
 - C5: paused tasklistの中断記録
 - G1: 完了検査対象がcomplete相当
+
+「最新のステアリング」の選択規則は select_latest_steering だけが定める。
+.claude/hooks/remind_tasklist_update.py もこのモジュールを読み込むため、
+フックと同じく標準ライブラリだけを使い、Python 3.9以上で動くように書く。
 """
 
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
+import os
 import re
+import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple, Sequence
 
@@ -26,7 +32,6 @@ FENCE_PATTERN = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 INLINE_CODE_PATTERN = re.compile(r"(?P<ticks>`+)[^\n]*?(?P=ticks)")
 ISSUE_URL_PATTERN = re.compile(r"github\.com/[^/\s]+/[^/\s]+/issues/\d+")
 PLACEHOLDER_PATTERN = re.compile(r"\{[^{}\n]+\}")
-LIGHTWEIGHT_PATTERN = re.compile(r"^- \*\*軽量パス\*\*: 適用[ \t]*$", re.MULTILINE)
 STATE_PATTERN = re.compile(r"^- \*\*状態\*\*: (.+?)[ \t]*$", re.MULTILINE)
 STATE_UPDATED_PATTERN = re.compile(
     r"^- \*\*状態更新日時\*\*: (.+?)[ \t]*$", re.MULTILINE
@@ -42,6 +47,8 @@ PAUSE_HEADING_PATTERN = re.compile(r"^### 中断記録: (.+?)[ \t]*$", re.MULTIL
 SECTION_HEADING_PATTERN = re.compile(r"^#{2,3} ", re.MULTILINE)
 
 VALID_STATES = frozenset({"active", "paused", "complete"})
+# 「最新」の選択で優先する、明示宣言された未完了の状態
+UNFINISHED_STATES = frozenset({"active", "paused"})
 PAUSE_REQUIRED_LABELS = (
     "使用ハーネス",
     "完了済みの範囲",
@@ -51,15 +58,14 @@ PAUSE_REQUIRED_LABELS = (
 )
 RETROSPECTIVE_HEADING = "## 実装後の振り返り"
 REQUIRED_FILES = ("requirements.md", "design.md", "tasklist.md")
+LATEST_TARGET = "latest"
+ZERO_DATED_SKIP_MESSAGE = "完了検査をスキップしました（日付付きのステアリングが0件）"
+GIT_REPOSITORY_ENV = frozenset({
+    "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
+    "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE",
+})
 
-# ---------------------------------------------------------------------------
-# 派生固有差分(dev-tasks2-py): 移行前ステアリングのgrandfather
-#
-# platform-harness v1.6.1 導入(GitHub issue #26)より前に作られたステアリングは、
-# 旧SDD世代および project-ouroboros 軽量レーンの形式であり、現行の C1〜C5 を満たさない。
-# これらは適応度計測(reports/fitness-report-dev-tasks2-py.md)の基礎データであり、
-# lint を通すための事後改変は帰属と観測被覆率を壊すため行わない。
-#
 # 免除は下の限定列挙のみ。前方一致・ワイルドカードは使わない。
 # 移行後に作られるステアリングは一切免除しない。
 # platform-harness の release を同期する際は、この差分を温存すること。
@@ -86,7 +92,6 @@ LEGACY_PRE_MIGRATION = frozenset(
         "20260706-harness-rollout-express",
     }
 )
-LATEST_TARGET = "latest"
 
 
 class Violation(NamedTuple):
@@ -122,12 +127,42 @@ def iter_steering_dirs(project_root: Path) -> list[Path]:
     )
 
 
-def find_latest_tasklist(project_root: Path) -> Path | None:
-    """最新の日付付きステアリングのtasklist.mdを返す。"""
+def select_latest_steering(project_root: Path) -> Path | None:
+    """「最新のステアリング」を返す。0件ならNone。
+
+    tasklistで active / paused と明示宣言されたものを優先し、複数なら名前の最大を、
+    なければ日付付きディレクトリ全体の名前の最大を返す。名前の順だけで選ぶと、
+    同じ日付に complete と active があるとき complete を選んでしまうためである。
+    状態の欄がない旧形式は、未完了の行があっても優先しない(古い未チェック行で
+    新しい作業を押しのけないため。未完了のある旧形式は通常規則C3の違反である)。
+    """
     dirs = iter_steering_dirs(project_root)
     if not dirs:
         return None
-    tasklist = dirs[-1] / "tasklist.md"
+    unfinished = [d for d in dirs if _declared_state(d) in UNFINISHED_STATES]
+    return (unfinished or dirs)[-1]
+
+
+def _declared_state(steering_dir: Path) -> str | None:
+    """tasklistに宣言された状態値を返す。書式の誤りがあっても宣言値は使う。
+
+    選択のために全履歴を読むため、読めないtasklistが1つあっても選択全体を止めない
+    (宣言なしとして扱う。読めないこと自体は通常のlint走査が報告する)。
+    """
+    tasklist = steering_dir / "tasklist.md"
+    try:
+        text = tasklist.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return parse_task_state(text).value
+
+
+def find_latest_tasklist(project_root: Path) -> Path | None:
+    """select_latest_steering が選んだステアリングのtasklist.mdを返す。"""
+    latest = select_latest_steering(project_root)
+    if latest is None:
+        return None
+    tasklist = latest / "tasklist.md"
     return tasklist if tasklist.is_file() else None
 
 
@@ -184,15 +219,6 @@ def find_retrospective_placeholders(text: str) -> list[str]:
 def find_incomplete_tasks(text: str) -> list[str]:
     """未完了タスクを出現順に返す。コードフェンスも安全側で検査対象にする。"""
     return INCOMPLETE_PATTERN.findall(text)
-
-
-def has_lightweight_declaration(steering_dir: Path) -> bool:
-    requirements = steering_dir / "requirements.md"
-    if not requirements.is_file():
-        return False
-    return bool(
-        LIGHTWEIGHT_PATTERN.search(strip_code_fences(requirements.read_text(encoding="utf-8")))
-    )
 
 
 def parse_task_state(text: str) -> TaskState:
@@ -279,9 +305,25 @@ def has_retrospective_content(text: str) -> bool:
     )
 
 
-def check_required_files(steering_dir: Path) -> list[Violation]:
+def check_required_files(
+    steering_dir: Path,
+    context: TasklistContext | None = None,
+    *,
+    completion_target: bool = False,
+) -> list[Violation]:
+    """C1: 必須ファイルを検査する。
+
+    design.mdを省いた完了済みの履歴(廃止した軽量パスのステアリング)を読めるように、
+    complete相当で完了検査の対象でないものだけdesign.mdの欠落を許す。
+    """
     missing = [name for name in REQUIRED_FILES if not (steering_dir / name).is_file()]
-    if "design.md" in missing and has_lightweight_declaration(steering_dir):
+    if (
+        "design.md" in missing
+        and not completion_target
+        and context is not None
+        and context.effective.error is None
+        and context.effective.value == "complete"
+    ):
         missing.remove("design.md")
     return [Violation(steering_dir.name, "C1", f"{name} がありません") for name in missing]
 
@@ -331,7 +373,7 @@ def check_task_state(
             Violation(
                 steering_dir.name,
                 "C3",
-                "状態がpausedですが未完了タスクがありません。completeへ遷移してください",
+                "状態がpausedですが未完了タスクがありません。resumeでactiveへ戻してからfinishを実行してください",
             )
         ]
     return []
@@ -439,13 +481,18 @@ def check_completion_target(
     ]
 
 
-def resolve_completion_target(project_root: Path, value: str) -> Path:
-    """latestまたは日付付きディレクトリ名を完了対象へ解決する。"""
-    dirs = iter_steering_dirs(project_root)
+def resolve_completion_target(project_root: Path, value: str) -> Path | None:
+    """latestまたは日付付きディレクトリ名を完了対象へ解決する。
+
+    latestは select_latest_steering の規則で選ぶ(未完了があればそれが対象になり、G1で落ちる)。
+    latestで日付付きディレクトリが0件(配布直後・setup-project直後)のときは、
+    完了検査の対象がないことをNoneで返す。明示した対象が見つからない場合と、
+    .steering自体がない場合(プロジェクトルートの指定誤り等)はValueError。
+    """
     if value == LATEST_TARGET:
-        if not dirs:
-            raise ValueError("完了検査対象のステアリングがありません")
-        return dirs[-1]
+        if not (project_root / ".steering").is_dir():
+            raise ValueError(f".steeringディレクトリがありません: {project_root}")
+        return select_latest_steering(project_root)
 
     candidate = Path(value)
     if candidate.is_absolute():
@@ -462,25 +509,108 @@ def resolve_completion_target(project_root: Path, value: str) -> Path:
     return resolved
 
 
-def lint(project_root: Path, completion_target: Path | None = None) -> list[Violation]:
+def _git(project_root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
+    # フック等から継承したGit情報より、呼び出し側が指定したプロジェクトルートを優先する。
+    env = {key: value for key, value in os.environ.items() if key not in GIT_REPOSITORY_ENV}
+    return subprocess.run(
+        ("git", *args), cwd=project_root, env=env, capture_output=True, check=False
+    )
+
+
+def _git_output(project_root: Path, *args: str) -> bytes:
+    result = _git(project_root, *args)
+    if result.returncode != 0:
+        diagnostic = os.fsdecode(result.stderr).strip()
+        raise ValueError(f"git {' '.join(args)} の実行に失敗しました: {diagnostic}")
+    return result.stdout
+
+
+def _resolve_commit(project_root: Path, ref: str) -> str | None:
+    result = _git(
+        project_root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}"
+    )
+    return result.stdout.decode("ascii").strip() if result.returncode == 0 else None
+
+
+def _completion_baseline(project_root: Path, base: str | None) -> str | None:
+    if _git_output(project_root, "rev-parse", "--show-prefix").strip():
+        raise ValueError("差分を検査するときはGitリポジトリのルートを指定してください")
+
+    head = _resolve_commit(project_root, "HEAD")
+    refs = (base,) if base is not None else (
+        "refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/heads/main"
+    )
+    for ref in refs:
+        commit = _resolve_commit(project_root, ref)
+        if commit is None:
+            continue
+        if head is None:
+            raise ValueError(f"base {ref} と比較するHEADがありません")
+        return _git_output(project_root, "merge-base", commit, head).decode("ascii").strip()
+
+    if base is not None:
+        raise ValueError(f"baseが見つかりません: {base}")
+    if _git_output(project_root, "rev-parse", "--is-shallow-repository").strip() == b"false":
+        if head is None or _git_output(project_root, "rev-list", "--count", head).strip() == b"1":
+            return None
+    raise ValueError("既定のbaseが見つかりません。PRのbaseを --base で指定してください")
+
+
+def changed_completion_targets(project_root: Path, base: str | None) -> set[Path]:
+    baseline = _completion_baseline(project_root, base)
+    paths = _git_output(
+        project_root, "ls-files", "-z", "--others", "--exclude-standard", "--", ".steering/"
+    )
+    if baseline is None:
+        paths += _git_output(project_root, "ls-files", "-z", "--cached", "--", ".steering/")
+    else:
+        paths += _git_output(
+            project_root, "diff", "--name-only", "--no-renames", "-z", baseline, "--", ".steering/"
+        )
+
+    targets: set[Path] = set()
+    for raw_path in paths.split(b"\0"):
+        parts = Path(os.fsdecode(raw_path)).parts
+        if len(parts) >= 3 and STEERING_DIR_PATTERN.match(parts[1]):
+            directory = project_root / parts[0] / parts[1]
+            if directory.is_dir():
+                targets.add(directory)
+    return targets
+
+
+def lint(
+    project_root: Path,
+    completion_target: Path | None = None,
+    *,
+    changed_targets: set[Path] | None = None,
+) -> list[Violation]:
     """通常規則を単一走査し、対象だけにG1を追加する。"""
     violations: list[Violation] = []
-    normalized_target = completion_target.resolve() if completion_target is not None else None
+    targets = {p.resolve() for p in (changed_targets or set())}
+    if completion_target is not None:
+        targets.add(completion_target.resolve())
     for steering_dir in iter_steering_dirs(project_root):
-        is_target = normalized_target is not None and steering_dir.resolve() == normalized_target
-        # 移行前ステアリングは通常規則から免除する。完了対象に明示指定された場合だけG1を課す。
+        is_target = steering_dir.resolve() in targets
         is_legacy = steering_dir.name in LEGACY_PRE_MIGRATION
         if is_legacy and not is_target:
             continue
         context = load_tasklist_context(steering_dir)
         if not is_legacy:
-            violations.extend(check_required_files(steering_dir))
+            violations.extend(
+                check_required_files(steering_dir, context, completion_target=is_target)
+            )
             violations.extend(check_issue_url(steering_dir))
             violations.extend(check_task_state(steering_dir, context))
             violations.extend(check_retrospective(steering_dir, context))
             violations.extend(check_pause_record(steering_dir, context))
         if is_target:
-            violations.extend(check_completion_target(steering_dir, context))
+            # 通常検査を免除した履歴では、欠落や不正な状態も完了違反にする。
+            if is_legacy and (context is None or context.effective.error is not None):
+                violations.append(
+                    Violation(steering_dir.name, "G1", "完了検査に必要な作業状態を確認できません")
+                )
+            else:
+                violations.extend(check_completion_target(steering_dir, context))
     return violations
 
 
@@ -494,20 +624,34 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="STEERING",
         help="最新または指定したステアリングを完了対象にする",
     )
+    parser.add_argument(
+        "--include-changed", action="store_true", help="PR差分のステアリングも完了対象にする"
+    )
+    parser.add_argument("--base", help="PRのbase参照（--include-changed 用）")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.include_changed and args.require_complete is None:
+        parser.error("--include-changed には --require-complete が必要です")
+    if args.base is not None and not args.include_changed:
+        parser.error("--base には --include-changed が必要です")
     project_root = args.project_root.resolve()
     completion_target: Path | None = None
+    changed_targets: set[Path] | None = None
     if args.require_complete is not None:
         try:
             completion_target = resolve_completion_target(project_root, args.require_complete)
-        except ValueError as exc:
+            if args.include_changed:
+                changed_targets = changed_completion_targets(project_root, args.base)
+        except (OSError, ValueError) as exc:
             print(f"steering lint: {exc}", file=sys.stderr)
             return 2
-    violations = lint(project_root, completion_target)
+        if completion_target is None:
+            print(f"steering lint: {ZERO_DATED_SKIP_MESSAGE}")
+    violations = lint(project_root, completion_target, changed_targets=changed_targets)
     if not violations:
         return 0
     print(f"steering lint: {len(violations)}件の違反があります")

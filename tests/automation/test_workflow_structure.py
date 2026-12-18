@@ -1,15 +1,22 @@
 """Structural tests for optional, manually triggered GitHub Actions."""
 
-from pathlib import Path
 import re
+from pathlib import Path
 
 ROOT = Path(__file__).parents[2]
-WORKFLOW = ROOT / ".github" / "workflows" / "steering-lint.yml"
+WORKFLOW = ROOT / ".github" / "workflows" / "local-quality-gate.yml"
+# 品質ゲート全体を実行するのに steering lint だけを指して見えた旧名(uroboros-neo#57)
+LEGACY_WORKFLOW = ROOT / ".github" / "workflows" / "steering-lint.yml"
 PR_TEMPLATE = ROOT / ".github" / "pull_request_template.md"
 
 
 def workflow_text() -> str:
     return WORKFLOW.read_text(encoding="utf-8")
+
+
+def test_legacy_workflow_name_does_not_coexist() -> None:
+    # 同期で新名を足して旧名を消し忘れると、同じゲートのワークフローが2つになる
+    assert not LEGACY_WORKFLOW.exists()
 
 
 def test_workflow_is_manual_only() -> None:

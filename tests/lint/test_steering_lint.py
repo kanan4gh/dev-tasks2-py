@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
+import os
 import subprocess
 import sys
+from pathlib import Path
 from types import ModuleType
 
 import pytest
@@ -27,8 +28,37 @@ def load_module() -> ModuleType:
 lint_mod = load_module()
 
 REQUIREMENTS = f"# 要求内容\n\n関連Issue: {ISSUE_URL}\n"
-LIGHTWEIGHT_REQUIREMENTS = (
-    f"# 要求内容\n\n- **関連Issue**: {ISSUE_URL}\n- **軽量パス**: 適用\n"
+# 軽量パスの廃止(#95)より前の形。宣言行・パス判定・使用ハーネス・G3の2項目を持つ
+OLD_FORM_REQUIREMENTS = f"""# 要求内容
+
+## 概要
+
+- **関連Issue**: {ISSUE_URL}
+- **使用ハーネス**: Claude Code
+- **軽量パス**: 適用
+
+## パス判定
+
+- [x] 1. 既存パターンの踏襲のみ
+
+## G3受け入れの要否判定
+
+- **判定**: 不要
+- **理由**: 手順書だけを変える
+"""
+# 廃止の後の形
+NEW_FORM_REQUIREMENTS = f"""# 要求内容
+
+## 概要
+
+- **関連Issue**: {ISSUE_URL}
+
+## G3受け入れの要否判定
+
+- **G3受け入れ**: 不要: 手順書だけを変える
+"""
+REQUIREMENTS_FORMS = pytest.mark.parametrize(
+    "requirements", [OLD_FORM_REQUIREMENTS, NEW_FORM_REQUIREMENTS], ids=["old", "new"]
 )
 RETROSPECTIVE = """## 実装後の振り返り
 
@@ -126,35 +156,55 @@ def test_c1_requires_three_files_for_normal_path(tmp_path: Path) -> None:
     assert "tasklist.md" in violations[1].message
 
 
-def test_c1_lightweight_declaration_allows_missing_design(tmp_path: Path) -> None:
+@REQUIREMENTS_FORMS
+def test_c1_allows_missing_design_for_finished_history(
+    tmp_path: Path, requirements: str
+) -> None:
+    make_steering(tmp_path, "20260728-history", requirements=requirements, design=None)
     make_steering(
         tmp_path,
-        "20260728-light",
-        requirements=LIGHTWEIGHT_REQUIREMENTS,
+        "20260729-legacy-history",
+        requirements=requirements,
         design=None,
+        tasklist_text=tasklist(None, "- [x] done"),
     )
     assert lint_mod.lint(tmp_path) == []
 
 
-@pytest.mark.parametrize(
-    "non_declaration",
-    [
-        "```markdown\n- **軽量パス**: 適用\n```\n",
-        "- **非軽量パス**: 適用\n",
-        "例として軽量パス: 適用\n",
-    ],
-)
-def test_c1_ignores_lightweight_like_text(
-    tmp_path: Path, non_declaration: str
+@REQUIREMENTS_FORMS
+def test_c1_requires_design_while_work_is_unfinished(
+    tmp_path: Path, requirements: str
 ) -> None:
-    requirements = f"# 要求内容\n\n関連Issue: {ISSUE_URL}\n{non_declaration}"
+    # 宣言行(旧い形)は読まない。作業中のステアリングには design.md が要る
     make_steering(
         tmp_path,
-        "20260728-not-lightweight",
+        "20260728-active",
         requirements=requirements,
         design=None,
+        tasklist_text=tasklist("active", "- [ ] next"),
     )
-    assert ids(lint_mod.lint(tmp_path)) == ["C1"]
+    make_steering(
+        tmp_path,
+        "20260729-paused",
+        requirements=requirements,
+        design=None,
+        tasklist_text=tasklist("paused", "- [ ] next", history=pause_record()),
+    )
+    violations = lint_mod.lint(tmp_path)
+    assert ids(violations) == ["C1", "C1"]
+    assert all("design.md" in violation.message for violation in violations)
+
+
+@REQUIREMENTS_FORMS
+def test_c1_requires_design_for_completion_target(
+    tmp_path: Path, requirements: str
+) -> None:
+    target = make_steering(
+        tmp_path, "20260728-target", requirements=requirements, design=None
+    )
+    violations = lint_mod.lint(tmp_path, completion_target=target)
+    assert ids(violations) == ["C1"]
+    assert "design.md" in violations[0].message
 
 
 def test_c2_requires_issue_url(tmp_path: Path) -> None:
@@ -540,6 +590,21 @@ def test_resolve_completion_target_uses_latest_dated_directory(tmp_path: Path) -
     assert lint_mod.resolve_completion_target(tmp_path, "latest") == expected
 
 
+def test_resolve_completion_target_returns_none_without_dated_directories(
+    tmp_path: Path,
+) -> None:
+    make_steering(tmp_path, "example")
+    assert lint_mod.resolve_completion_target(tmp_path, "latest") is None
+
+
+def test_resolve_completion_target_rejects_explicit_target_without_dated_directories(
+    tmp_path: Path,
+) -> None:
+    make_steering(tmp_path, "example")
+    with pytest.raises(ValueError, match="見つかりません"):
+        lint_mod.resolve_completion_target(tmp_path, "20260728-missing")
+
+
 def run_cli(project_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(LINT_PATH), str(project_root), *args],
@@ -547,6 +612,108 @@ def run_cli(project_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
         text=True,
         check=False,
     )
+
+
+def run_git(root: Path, *args: str) -> None:
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    subprocess.run(
+        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+         "-c", "commit.gpgsign=false", *args],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        check=True,
+    )
+
+
+def test_completion_profile_checks_branch_changes_and_keeps_history(tmp_path: Path) -> None:
+    run_git(tmp_path, "init", "-b", "main")
+    make_steering(tmp_path, "20260701-history", design=None)
+    edited = make_steering(tmp_path, "20260702-edited")
+    explicit = make_steering(
+        tmp_path, "20260703-explicit", tasklist_text=tasklist("active", "- [ ] next")
+    )
+    run_git(tmp_path, "add", ".")
+    run_git(tmp_path, "commit", "-m", "base")
+    run_git(tmp_path, "switch", "-c", "feature/check-steering")
+    older = make_steering(tmp_path, "20260704-older", design=None)
+    latest = make_steering(tmp_path, "20260705-latest", design=None)
+    run_git(tmp_path, "add", str(older), str(latest))
+    run_git(tmp_path, "commit", "-m", "finish two steering entries")
+    (edited / "design.md").unlink()
+    untracked = make_steering(tmp_path, "20260706-untracked", design=None)
+
+    result = run_cli(tmp_path, "--require-complete", latest.name, "--include-changed")
+    assert result.returncode == 1, result.stderr
+    assert result.stdout.count("[C1]") == 4
+    assert all(path.name in result.stdout for path in (edited, older, latest, untracked))
+    assert "20260701-history" not in result.stdout
+
+    result = run_cli(tmp_path, "--require-complete", explicit.name, "--include-changed")
+    assert result.returncode == 1
+    assert f"[G1] .steering/{explicit.name}/" in result.stdout
+
+
+@pytest.mark.parametrize("initial_commit", [False, True])
+def test_completion_profile_with_no_base_in_initial_repository(
+    tmp_path: Path, initial_commit: bool
+) -> None:
+    run_git(tmp_path, "init", "-b", "distribution-check")
+    first = make_steering(tmp_path, "20260701-initial", design=None)
+    selected = make_steering(tmp_path, "20260702-selected")
+    run_git(tmp_path, "add", str(first))
+    if initial_commit:
+        run_git(tmp_path, "commit", "-m", "initial snapshot")
+    staged = make_steering(tmp_path, "20260703-staged", design=None)
+    run_git(tmp_path, "add", str(staged))
+    untracked = make_steering(tmp_path, "20260704-untracked", design=None)
+
+    result = run_cli(tmp_path, "--require-complete", selected.name, "--include-changed")
+    assert result.returncode == 1, result.stderr
+    assert result.stdout.count("[C1]") == 3
+    assert all(path.name in result.stdout for path in (first, staged, untracked))
+
+    for entry in (first, staged, untracked):
+        (entry / "design.md").write_text("# 設計書\n", encoding="utf-8")
+    result = run_cli(tmp_path, "--require-complete", selected.name, "--include-changed")
+    assert result.returncode == 0, result.stderr
+
+
+def test_completion_profile_requires_valid_base_outside_initial_repository(tmp_path: Path) -> None:
+    run_git(tmp_path, "init", "-b", "topic")
+    entry = make_steering(tmp_path, "20260701-entry")
+    run_git(tmp_path, "add", ".")
+    run_git(tmp_path, "commit", "-m", "initial snapshot")
+    args = ("--require-complete", entry.name, "--include-changed")
+    assert run_cli(tmp_path, *args, "--base=does-not-exist").returncode == 2
+    run_git(tmp_path, "commit", "--allow-empty", "-m", "follow-up")
+    assert run_cli(tmp_path, *args).returncode == 2
+    assert run_cli(tmp_path, *args, "--base=HEAD^").returncode == 0
+
+
+def test_completion_profile_uses_project_root_with_inherited_git_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    run_git(other, "init", "-b", "main")
+    run_git(other, "commit", "--allow-empty", "-m", "other repository")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    root = tmp_path / "project"
+    root.mkdir()
+    run_git(root, "init", "-b", "main")
+    run_git(root, "commit", "--allow-empty", "-m", "project baseline")
+    run_git(root, "branch", "project-base")
+    bad = make_steering(root, "20260701-bad", design=None)
+    selected = make_steering(root, "20260702-selected")
+    result = run_cli(
+        root, "--require-complete", selected.name, "--include-changed", "--base=project-base"
+    )
+    assert result.returncode == 1, result.stderr
+    assert f"[C1] .steering/{bad.name}/" in result.stdout
+    assert {entry.name for entry in other.iterdir()} == {".git"}
+    assert (root / ".git" / "HEAD").is_file()
 
 
 def test_cli_normal_and_completion_profiles(tmp_path: Path) -> None:
@@ -569,5 +736,187 @@ def test_cli_rejects_unknown_completion_target(tmp_path: Path) -> None:
     assert "見つかりません" in result.stderr
 
 
+ZERO_DATED_SKIP_MESSAGE = "steering lint: 完了検査をスキップしました（日付付きのステアリングが0件）"
+
+
+def test_cli_skips_completion_check_without_dated_directories(tmp_path: Path) -> None:
+    make_steering(
+        tmp_path,
+        "example",
+        requirements="no issue",
+        tasklist_text=tasklist("active", "- [ ] ignored"),
+    )
+    result = run_cli(tmp_path, "--require-complete")
+    assert result.returncode == 0
+    assert result.stdout.splitlines() == [ZERO_DATED_SKIP_MESSAGE]
+    assert result.stderr == ""
+
+
+def test_cli_rejects_explicit_target_without_dated_directories(tmp_path: Path) -> None:
+    make_steering(tmp_path, "example")
+    result = run_cli(tmp_path, "--require-complete", "20260728-missing")
+    assert result.returncode == 2
+    assert "見つかりません" in result.stderr
+    assert "スキップ" not in result.stdout
+
+
+def test_cli_rejects_latest_target_without_steering_root(tmp_path: Path) -> None:
+    result = run_cli(tmp_path, "--require-complete")
+    assert result.returncode == 2
+    assert ".steering" in result.stderr
+    assert "スキップ" not in result.stdout
+
+
+def test_cli_normal_profile_does_not_print_skip_without_dated_directories(
+    tmp_path: Path,
+) -> None:
+    make_steering(tmp_path, "example")
+    result = run_cli(tmp_path)
+    assert result.returncode == 0
+    assert result.stdout == ""
+
+
 def test_find_incomplete_tasks_includes_fenced_examples() -> None:
     assert lint_mod.find_incomplete_tasks("```\n- [ ] example\n```\n") == ["example"]
+
+
+# --- 「最新のステアリング」の選択(select_latest_steering) ---
+# 派生プロジェクトの R2'(2026-12-06): 同じ日付の complete と active で、名前順だと complete を選んだ
+
+
+def make_r2_steerings(tmp_path: Path) -> tuple[Path, Path]:
+    """名前順では後になる complete と、作業中の active を同じ日付に置く。"""
+    done = make_steering(tmp_path, "20261206-tech-stack-switch")
+    active = make_steering(
+        tmp_path,
+        "20261206-task-mvp",
+        tasklist_text=tasklist("active", "- [x] done\n- [ ] next"),
+    )
+    return done, active
+
+
+def test_select_latest_prefers_active_over_later_named_finished(tmp_path: Path) -> None:
+    _, active = make_r2_steerings(tmp_path)
+    assert lint_mod.select_latest_steering(tmp_path) == active
+
+
+def test_select_latest_prefers_paused_over_later_finished(tmp_path: Path) -> None:
+    paused = make_steering(
+        tmp_path,
+        "20261205-paused",
+        tasklist_text=tasklist("paused", "- [ ] next", history=pause_record()),
+    )
+    make_steering(tmp_path, "20261206-finished")
+    assert lint_mod.select_latest_steering(tmp_path) == paused
+
+
+def test_select_latest_uses_max_name_among_unfinished(tmp_path: Path) -> None:
+    make_steering(tmp_path, "20261206-a", tasklist_text=tasklist("active", "- [ ] a"))
+    expected = make_steering(
+        tmp_path, "20261206-b", tasklist_text=tasklist("active", "- [ ] b")
+    )
+    make_steering(tmp_path, "20261206-c")
+    assert lint_mod.select_latest_steering(tmp_path) == expected
+
+
+def test_select_latest_falls_back_to_max_name_without_unfinished(tmp_path: Path) -> None:
+    make_steering(tmp_path, "20261205-old")
+    expected = make_steering(tmp_path, "20261206-new")
+    make_steering(tmp_path, "example", tasklist_text=tasklist("active", "- [ ] sample"))
+    assert lint_mod.select_latest_steering(tmp_path) == expected
+
+
+def test_select_latest_does_not_prefer_legacy_tasklist_with_unchecked_rows(
+    tmp_path: Path,
+) -> None:
+    # 状態の欄がない旧形式は、未完了の行があっても優先しない
+    make_steering(tmp_path, "20261205-legacy", tasklist_text=tasklist(None, "- [ ] old"))
+    expected = make_steering(tmp_path, "20261206-finished")
+    assert lint_mod.select_latest_steering(tmp_path) == expected
+
+
+def test_select_latest_prefers_active_over_later_legacy_with_unchecked_rows(
+    tmp_path: Path,
+) -> None:
+    expected = make_steering(
+        tmp_path, "20261205-active", tasklist_text=tasklist("active", "- [ ] next")
+    )
+    make_steering(tmp_path, "20261206-legacy", tasklist_text=tasklist(None, "- [ ] old"))
+    assert lint_mod.select_latest_steering(tmp_path) == expected
+
+
+def test_select_latest_keeps_legacy_as_fallback_when_it_is_max_name(
+    tmp_path: Path,
+) -> None:
+    make_steering(tmp_path, "20261205-finished")
+    expected = make_steering(
+        tmp_path, "20261206-legacy", tasklist_text=tasklist(None, "- [ ] old")
+    )
+    assert lint_mod.select_latest_steering(tmp_path) == expected
+
+
+def test_select_latest_prefers_declared_active_with_format_error(tmp_path: Path) -> None:
+    # 状態更新日時の書式が誤っていても、active の宣言は優先する(誤りは通常規則C3が報告する)
+    expected = make_steering(
+        tmp_path,
+        "20261206-active",
+        tasklist_text=tasklist("active", "- [ ] next", timestamp="2026-12-06"),
+    )
+    make_steering(tmp_path, "20261206-finished")
+    assert lint_mod.select_latest_steering(tmp_path) == expected
+
+
+def test_select_latest_ignores_unknown_state(tmp_path: Path) -> None:
+    make_steering(tmp_path, "20261205-unknown", tasklist_text=tasklist("doing", "- [ ] x"))
+    expected = make_steering(tmp_path, "20261206-finished")
+    assert lint_mod.select_latest_steering(tmp_path) == expected
+
+
+def test_select_latest_skips_directory_without_tasklist_for_priority(
+    tmp_path: Path,
+) -> None:
+    expected = make_steering(
+        tmp_path, "20261205-active", tasklist_text=tasklist("active", "- [ ] next")
+    )
+    make_steering(tmp_path, "20261206-no-tasklist", write_tasklist=False)
+    assert lint_mod.select_latest_steering(tmp_path) == expected
+
+
+def test_select_latest_treats_undecodable_tasklist_as_undeclared(tmp_path: Path) -> None:
+    broken = make_steering(tmp_path, "20261205-broken")
+    (broken / "tasklist.md").write_bytes("- [ ] 古い".encode("shift_jis"))
+    expected = make_steering(
+        tmp_path, "20261204-active", tasklist_text=tasklist("active", "- [ ] next")
+    )
+    assert lint_mod.select_latest_steering(tmp_path) == expected
+
+
+def test_select_latest_returns_none_without_dated_directories(tmp_path: Path) -> None:
+    assert lint_mod.select_latest_steering(tmp_path) is None
+    make_steering(tmp_path, "example")
+    assert lint_mod.select_latest_steering(tmp_path) is None
+
+
+def test_find_latest_tasklist_uses_selection_rule(tmp_path: Path) -> None:
+    _, active = make_r2_steerings(tmp_path)
+    assert lint_mod.find_latest_tasklist(tmp_path) == active / "tasklist.md"
+
+
+def test_find_latest_tasklist_returns_none_when_selected_has_no_tasklist(
+    tmp_path: Path,
+) -> None:
+    make_steering(tmp_path, "20261206-no-tasklist", write_tasklist=False)
+    assert lint_mod.find_latest_tasklist(tmp_path) is None
+
+
+def test_resolve_completion_target_latest_uses_selection_rule(tmp_path: Path) -> None:
+    _, active = make_r2_steerings(tmp_path)
+    assert lint_mod.resolve_completion_target(tmp_path, "latest") == active
+
+
+def test_cli_latest_completion_check_catches_same_day_active(tmp_path: Path) -> None:
+    # 修正前は名前順で complete を検査し、終了コード0で通っていた
+    make_r2_steerings(tmp_path)
+    result = run_cli(tmp_path, "--require-complete")
+    assert result.returncode == 1
+    assert "[G1] .steering/20261206-task-mvp/" in result.stdout

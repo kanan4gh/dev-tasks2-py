@@ -10,6 +10,6 @@ description: 作業指示毎の作業計画、タスクリストをドキュメ�
 ## Codex 固有の注記
 
 - CodexではStopフックを使用しない。通常の応答終了は作業状態を変更せず、tasklist.mdのリアルタイム更新は自律的に徹底する
-- 明示的な中断・再開・完了では`python3 scripts/steering_state.py pause / resume / complete`を使い、変更後に通常lintまたは完了lintで確認する
-- 承認が必要な場面では、AGENTS.md正文のテキスト方式(選択肢を明示して回答を待つ)を使う
-- **再開依頼を受けたら**: 最新の日付付きtasklistの`paused`状態と中断記録を読み、`resume --harness Codex`で`active`へ戻してからモード2を続行する。ハーネス切り替え時はrequirements.mdの使用ハーネス欄に「Codex」を追記する
+- 明示的な中断・再開・完了では`python3 scripts/steering_state.py pause / resume / finish`を使い、変更後に通常lintまたは完了lintで確認する
+- 承認が必要な場面では、テキストで選択肢を明示して回答を待つ
+- **再開依頼を受けたら**: 最新の日付付きtasklistの`paused`状態と中断記録を読み、`resume --harness Codex`で`active`へ戻してからモード2を続行する。使用ハーネスは`--harness`で作業状態と作業履歴に残る

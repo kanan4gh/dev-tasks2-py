@@ -51,6 +51,7 @@ filterwarnings = [
 [tool.ruff]
 target-version = "py312"
 line-length = 100
+extend-include = [".claude/hooks/*.py", ".codex/hooks/*.py", ".kiro/hooks/*.py", "scripts/*.py"]
 
 [tool.ruff.lint]
 # ruff の既定ルールセットはバージョン間で変わるため明示的に固定する。
@@ -60,6 +61,7 @@ select = ["E4", "E7", "E9", "F"]
 
 [tool.basedpyright]
 include = ["src", "tests", "scripts", ".claude/hooks"]
+exclude = ["**/node_modules", "**/__pycache__"]
 # フックが scripts/steering_lint.py をimportするための解決パス
 extraPaths = ["scripts", "tests/procedures"]
 pythonVersion = "3.12"

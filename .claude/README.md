@@ -54,6 +54,24 @@
 - Stopイベントへは登録しない。応答終了は状態変更や完了判定の契機ではない
 - 初回trust、承認UI、応答の終了非ブロック確認は`docs/procedures/harness-acceptance.md`に従う
 
+**実行環境の前提**:
+
+- フックは`uv`を経由せず、`PATH`上の`python3`で直接起動する。macOS標準のPython 3.9が使われることもあるため、標準ライブラリだけを使い、Python 3.9以上で動くように書く(`from __future__ import annotations`を必ず付ける)。ハーネスの開発に使うPython 3.12とは別の条件である
+- フックの不具合で作業を止めない(fail-open)。処理中の例外は握りつぶし、終了コード0で終える。ただし、構文エラーやimport時のエラーは、`main()`の例外処理より前に起きるため防げない。`tests/hooks/`は、すべてのフックについて3.9の構文とfuture importを静的に調べるが、新しい書き方のf-stringや3.10以降の標準ライブラリなどは検出できない。`remind_tasklist_update.py`は実際に起動して確かめる(使える環境では`/usr/bin/python3`でも)。フックを足すときは、3.9で起動するテストも足す
+
+**対象のステアリング**(`remind_tasklist_update.py`):
+
+- 「最新のステアリング」の選択と未完了の判定は、フック自身と同じチェックアウトの`scripts/steering_lint.py`(`select_latest_steering`)に委ねる。規則の説明は`docs/procedures/steering.md`の「最新のステアリング」の選択にある。そのため`scripts/steering_lint.py`も、フックと同じく標準ライブラリだけを使い、Python 3.9以上で動くように書く(`tests/hooks/`が3.9の構文を静的に調べる)。読み込めないときは、fail-openでリマインドを出さない
+
+**対象の作業ツリー**(`remind_tasklist_update.py`):
+
+- `CLAUDE_PROJECT_DIR`はworktreeに入っても起動元のままで、実行されるスクリプトも起動元のものである。そのためこの値(なければ現在のディレクトリ)は起動元のリポジトリを特定するためだけに使い、編集したファイルの場所から、同じリポジトリの最も近い作業ツリーを選ぶ
+- 選んだ作業ツリーの`.steering/`と`.claude/hooks/state/`を使う。編集回数は作業ツリーごとに数える
+- 別のリポジトリ(起動元の中にあるものを含む)のファイルや、どのリポジトリにも属さないファイルの編集では何もしない。submoduleのファイルは、gitのデータが起動元のリポジトリの`.git/modules/`(worktreeでは`.git/worktrees/<名前>/modules/`)にある場合だけ、それを含む作業ツリーの編集として扱う
+- `.git`が不正なときや、その参照先がないとき(ホストで作ったworktreeをdevcontainerで開いた場合など)は、外側の作業ツリーを探さず、何もしない
+- シンボリックリンク経由のファイルは、実際の場所で判定する
+- 起動元に`.git`がないとき(git管理外、リポジトリのサブディレクトリからの起動など)は、起動元の配下のファイルだけを対象にし、起動元をルートとする
+
 ### settings.local.json について
 
 個人環境のパーミッション設定（例: `gh issue *` の許可）は `settings.local.json` に記述します。このファイルは `.gitignore` で除外されているため、リポジトリにはコミットされません。
@@ -70,10 +88,13 @@
 
 **実行タイミング**: このテンプレートから新しいリポジトリを作成した直後。
 
-**動作フロー**:
-1. `docs/ideas/` 内のファイルを読み込み、インプットとして利用
-2. `prd-writing` スキルで `docs/product-requirements.md` を作成し、**AskUserQuestionで承認確認**（承認/修正の選択式。PRDはスキップ不可）
-3. 以降、`functional-design` → `architecture-design` → `repository-structure` → `development-guidelines` → `glossary-creation` の順に作成し、各ドキュメントごとにAskUserQuestionで承認確認（承認して次へ/修正を指示する/スキップ）
+**動作フロー**（手順の正は `docs/procedures/setup-project.md`）:
+1. 最新のmainから `feature/setup-project` ブランチを作成（Issue・ステアリングは作らない。AGENTS.mdの規約の例外）
+2. `docs/ideas/` 内のファイルを読み込み、インプットとして利用。なければ対話で要求を聞き取る（プロジェクトの目的を含む）
+3. `prd-writing` スキルで `docs/product-requirements.md` を作成し、**AskUserQuestionで承認確認**（承認/修正の選択式。PRDはスキップ不可）
+4. 以降、`functional-design` → `architecture-design` → `repository-structure` → `development-guidelines` → `glossary-creation` の順に作成し、各ドキュメントごとにAskUserQuestionで承認確認（承認して次へ/修正を指示する/スキップ）。承認された文書ごとにコミットする
+5. 承認済みドキュメントの誤りに気づいたら、編集する前に承認を求め、独立のコミットで訂正する
+6. ローカル品質ゲートを実行し、ユーザーに確認してからpush・PR作成
 
 **カスタマイズ方法**: `commands/setup-project.md` の「ステップ」を編集することで、作成するドキュメントの順序・内容を変更できます。
 
@@ -95,13 +116,13 @@
 4. ビルトイン `Plan` エージェントの実装計画を下敷きに、`steering` スキル（計画モード）でステアリングファイル3点を生成
 5. **計画をプランモードで提示し、ユーザー承認を得る**（このワークフロー唯一の承認ゲート）
 6. 承認後、`tasklist.md` の**実装フェーズ**が完了するまで実装ループを自動実行（後続フェーズの先取りは禁止）
-7. 4段検証を実行し、4段検証フェーズを消化（段1: pytest/ruff/basedpyright → 段2: 変更種別に応じた実挙動確認 → 段3: `/code-review` → 段4: `implementation-validator`＋docsを変更した場合は `doc-reviewer` を並列起動）
-8. `steering` スキル（振り返りモード）で振り返りとdocs更新を完了し、全チェックを`[x]`にして`steering_state.py complete`を実行
+7. 4段検証を実行し、4段検証フェーズを消化（段1: pytest/ruff/basedpyright → 段2: 変更種別に応じた実挙動確認 → 段3: `/code-review` → 段4: `implementation-validator`＋手順書ステップ4の対象文書（スキルを含む）を変更した場合は `doc-reviewer` を並列起動。`doc-reviewer` は確認方法を「文書レビュー」とした受け入れ条件の合否も判定する）
+8. `steering` スキル（振り返りモード）で振り返りとdocs更新を完了し、全チェックを`[x]`にして`steering_state.py finish`を実行
 9. 最終品質ゲートを1回実行→コミット→push→PR作成→worktree後片付け（マージはユーザー判断）。ハーネスのアダプタ構成・権限・フックを変更した場合はステップ8-BのG3実機受け入れを挟む
 
-**重要な設計思想**: **「計画は承認必須・実装は自動」**。承認ゲートは計画提示の1箇所だけです。`tasklist.md`のチェックボックスは実装=ステップ5 / 4段検証=ステップ6 / 振り返りとdocs更新=ステップ7へ排他的に分け、`complete`遷移・最終品質ゲート・コミット・PRは手順が管理します。
+**重要な設計思想**: **「計画は承認必須・実装は自動」**。承認ゲートは計画提示の1箇所だけです。`tasklist.md`のフェーズとステップの対応は [add-feature 手順のステップ4の5](../docs/procedures/add-feature.md#steering-phases)を参照してください。
 
-**カスタマイズ方法**: 他の技術スタックのプロジェクトへ複製する場合は、ステップ6・段1のコマンド（現在は `uv run pytest` 等）をそのスタックの検証コマンドに変更してください。
+**カスタマイズ方法**: ステップ6・段1の `uv run pytest` 等はハーネスの必須コマンドで、プロダクトの技術スタックにかかわらず残します。プロダクト固有の検査は `docs/development-guidelines.md` のプロダクトの確認コマンドに書けば、段1で実行されます（`docs/procedures/add-feature.md` の「プロダクトの道具の導入」）。
 
 ---
 
@@ -153,7 +174,7 @@
 ### `implementation-validator`
 
 - **モデル**: Claude Sonnet
-- **用途**: `/add-feature` の4段検証・段4で呼び出される。ステアリングファイル（通常パス: requirements.md / design.md / tasklist.md、軽量パス: design.md を省略した2ファイル）と実装の整合性検証に特化
+- **用途**: `/add-feature` の4段検証・段4で呼び出される。ステアリングファイル（requirements.md / design.md / tasklist.md）と実装の整合性検証に特化
 - **観点の正**: `docs/procedures/validate-implementation.md`(エージェント定義はそれを参照する役割宣言のみ)
 
 ---
@@ -170,7 +191,7 @@
 
 | モード | 呼び出しタイミング | 主な動作 |
 |--------|-----------------|---------|
-| 計画モード | `/add-feature` 開始時 | `.steering/` にステアリングファイルを生成（通常パス: requirements.md・design.md・tasklist.md の3ファイル、軽量パス: design.mdを省略した2ファイル） |
+| 計画モード | `/add-feature` 開始時 | `.steering/` にステアリングファイル（requirements.md・design.md・tasklist.md の3ファイル）を生成 |
 | 実装モード | タスク実行中 | tasklist.mdをリアルタイムで更新（`[ ]`→`[x]`）し、進捗を追跡 |
 | 振り返りモード | 実装フェーズと4段検証フェーズの完了後 | tasklist.mdの振り返りセクションに完了日・学びを記録 |
 
@@ -203,7 +224,7 @@
 |---------|------------|------|
 | `prd-writing` | `docs/product-requirements.md` | ユーザーストーリー・受け入れ条件・成功指標を含むPRD |
 | `functional-design` | `docs/functional-design.md` | 機能一覧・入出力・UIフロー |
-| `architecture-design` | `docs/architecture.md` | システム構成・技術スタック・AWSアーキテクチャ・データ設計 |
+| `architecture-design` | `docs/architecture.md` | システム構成・技術スタック・インフラ構成・データ設計 |
 | `repository-structure` | `docs/repository-structure.md` | ディレクトリ構造・命名規則・依存関係ルール |
 | `development-guidelines` | `docs/development-guidelines.md` | ブランチ戦略・コーディング規約・テスト方針・デプロイ手順 |
 | `glossary-creation` | `docs/glossary.md` | プロジェクト固有用語の定義・ユビキタス言語 |
@@ -214,20 +235,11 @@
 
 ### テストコマンドを変更する（他スタックへの複製時）
 
-現在の `commands/add-feature.md` はこのプロジェクトの技術スタック（uv/pytest/ruff/basedpyright）に合わせてあります。他のスタックのプロジェクトへ複製する場合は、ステップ6「4段検証」の段1を編集します:
+`commands/add-feature.md` の段1にある `uv run pytest` / `uv run ruff check` / `uv run basedpyright` は、ハーネス自身（`scripts/`・`tests/`・フック）を検証するハーネスの必須コマンドです。プロダクトが Python 以外でも削除しません。
 
-```markdown
-### 段1: 静的検証
+プロダクトの検査（例: Node.js なら `npm test`、`npm run lint`）は、段1を編集するのではなく、`docs/development-guidelines.md` のプロダクトの確認コマンドに書きます。段1はそれも実行します。プロダクトの道具の設定の対象ファイルは、`docs/procedures/add-feature.md` の「プロダクトの道具の導入」にあります。
 
-1. 以下のコマンドを順番に実行し...
-  ```bash
-  Bash('npm test')            # ← Node.jsの場合の例
-  Bash('npm run lint')
-  Bash('npm run typecheck')
-  ```
-```
-
-**注意**: 技術スタック定義（AGENTS.md技術スタック固有層）と検証コマンドの不整合は検証層を無効化します。複製時のチェックリストに含めてください。
+**注意**: 技術スタック（`docs/architecture.md`）と確認コマンドの不整合は検証層を無効化します。道具を入れる・変えるときは、`docs/procedures/add-feature.md` の「プロダクトの道具の導入」に従って確認コマンドも直してください。
 
 ### 新しいスキルを追加する
 
