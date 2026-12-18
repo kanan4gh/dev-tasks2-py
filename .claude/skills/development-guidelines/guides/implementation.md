@@ -1,6 +1,8 @@
 # 実装ガイド (Implementation Guide)
 
-## TypeScript/JavaScript 規約
+> **技術スタックについて**: 本ガイドのコード例・ファイル名・ツール名は、TypeScript(Node.js)のプロジェクトを例にしている。既定の技術スタックではない。プロジェクトの技術スタック(`docs/architecture.md`)に合わせて読み替える。
+
+## 言語別の規約(例: TypeScript/JavaScript)
 
 ### 型定義
 
@@ -43,7 +45,7 @@ interface Task {
 
 // 拡張
 interface ExtendedTask extends Task {
-  priority: string;
+  importance: string;
 }
 
 // 型エイリアス: ユニオン型、プリミティブ型など
@@ -152,7 +154,7 @@ function calculateAndFormatPrice(items: CartItem[]): string {
 interface CreateTaskOptions {
   title: string;
   description?: string;
-  priority?: 'high' | 'medium' | 'low';
+  importance?: 'high' | 'medium' | 'low';
   dueDate?: Date;
 }
 
@@ -164,7 +166,7 @@ function createTask(options: CreateTaskOptions): Task {
 function createTask(
   title: string,
   description: string,
-  priority: string,
+  importance: string,
   dueDate: Date,
   tags: string[],
   assignee: string
@@ -320,7 +322,7 @@ async function fetchMultipleUsers(ids: string[]): Promise<User[]> {
  * ```typescript
  * const task = await createTask({
  *   title: '新しいタスク',
- *   priority: 'high'
+ *   importance: 'high'
  * });
  * ```
  */

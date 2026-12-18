@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
+import re
 import subprocess
 import sys
+from pathlib import Path
 from types import ModuleType
 
 import pytest
@@ -158,8 +159,8 @@ def test_resume_rejects_incomplete_pause_record() -> None:
         )
 
 
-def test_complete_changes_valid_active_tasklist() -> None:
-    updated = state_mod.complete_text(
+def test_finish_changes_valid_active_tasklist() -> None:
+    updated = state_mod.finish_text(
         tasklist("active", "- [x] done"),
         harness="Codex",
         timestamp=TIMESTAMP,
@@ -167,25 +168,25 @@ def test_complete_changes_valid_active_tasklist() -> None:
     assert "- **状態**: complete" in updated
 
 
-def test_complete_rejects_incomplete_task_without_modifying_source() -> None:
+def test_finish_rejects_incomplete_task_without_modifying_source() -> None:
     original = tasklist("active", "- [x] done\n- [ ] next")
     with pytest.raises(state_mod.TransitionError):
-        state_mod.complete_text(original, harness="Codex", timestamp=TIMESTAMP)
+        state_mod.finish_text(original, harness="Codex", timestamp=TIMESTAMP)
     assert "- **状態**: active" in original
 
 
-def test_complete_rejects_retrospective_placeholder() -> None:
+def test_finish_rejects_retrospective_placeholder() -> None:
     text = tasklist(
         "active",
         "- [x] done",
         retrospective="## 実装後の振り返り\n\n{YYYY-MM-DD}\n",
     )
     with pytest.raises(state_mod.TransitionError):
-        state_mod.complete_text(text, harness="Codex", timestamp=TIMESTAMP)
+        state_mod.finish_text(text, harness="Codex", timestamp=TIMESTAMP)
 
 
-def test_complete_allows_retrospective_code_spans() -> None:
-    """Issue #55の実症状。コード片を引用したままcompleteへ遷移できる。"""
+def test_finish_allows_retrospective_code_spans() -> None:
+    """Issue #55の実症状。コード片を引用したまま完了状態へ遷移できる。"""
     retrospective = (
         "## 実装後の振り返り\n\n### 学んだこと\n\n"
         "- storage_factory のキーをフルパス、ファイルを `{parent}_{name}` "
@@ -194,7 +195,7 @@ def test_complete_allows_retrospective_code_spans() -> None:
         'd = {"key": 1}\n'
         "```\n"
     )
-    updated = state_mod.complete_text(
+    updated = state_mod.finish_text(
         tasklist("active", "- [x] done", retrospective=retrospective),
         harness="Claude Code",
         timestamp=TIMESTAMP,
@@ -202,7 +203,7 @@ def test_complete_allows_retrospective_code_spans() -> None:
     assert "- **状態**: complete" in updated
 
 
-def test_complete_rejects_bare_placeholder_beside_inline_code() -> None:
+def test_finish_rejects_bare_placeholder_beside_inline_code() -> None:
     """インラインコードの外に残った裸のプレースホルダは従来どおり拒否する。"""
     text = tasklist(
         "active",
@@ -213,20 +214,20 @@ def test_complete_rejects_bare_placeholder_beside_inline_code() -> None:
         ),
     )
     with pytest.raises(state_mod.TransitionError, match=r"\{YYYY-MM-DD\}"):
-        state_mod.complete_text(text, harness="Claude Code", timestamp=TIMESTAMP)
+        state_mod.finish_text(text, harness="Claude Code", timestamp=TIMESTAMP)
 
 
-def test_complete_rejects_empty_retrospective() -> None:
+def test_finish_rejects_empty_retrospective() -> None:
     text = tasklist(
         "active",
         "- [x] done",
         retrospective="## 実装後の振り返り\n\n### 実装完了日\n",
     )
     with pytest.raises(state_mod.TransitionError, match="未記入"):
-        state_mod.complete_text(text, harness="Codex", timestamp=TIMESTAMP)
+        state_mod.finish_text(text, harness="Codex", timestamp=TIMESTAMP)
 
 
-def test_complete_rejects_duplicate_state_sections_without_modifying_source() -> None:
+def test_finish_rejects_duplicate_state_sections_without_modifying_source() -> None:
     original = tasklist("active", "- [x] done")
     duplicate = (
         "\n## 作業状態\n\n"
@@ -236,7 +237,7 @@ def test_complete_rejects_duplicate_state_sections_without_modifying_source() ->
     )
     text = original + duplicate
     with pytest.raises(state_mod.TransitionError, match="複数"):
-        state_mod.complete_text(text, harness="Codex", timestamp=TIMESTAMP)
+        state_mod.finish_text(text, harness="Codex", timestamp=TIMESTAMP)
     assert text == original + duplicate
 
 
@@ -334,7 +335,7 @@ def test_cli_error_does_not_modify_tasklist(tmp_path: Path) -> None:
             str(SCRIPT_PATH),
             "--project-root",
             str(tmp_path),
-            "complete",
+            "finish",
             "--harness",
             "Codex",
         ],
@@ -345,6 +346,58 @@ def test_cli_error_does_not_modify_tasklist(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "未完了タスク" in result.stderr
     assert target.read_text(encoding="utf-8") == original
+
+
+# 互換用の旧サブコマンド名。手順書には書かず、
+# 既存の派生プロジェクト・スクリプトのためだけに受け付ける。
+LEGACY_FINISH = state_mod.LEGACY_FINISH_COMMAND
+
+
+def run_state_cli(project_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), "--project-root", str(project_root), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def without_timestamps(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if "状態更新日時" not in line)
+
+
+@pytest.mark.parametrize("tasks", ["- [x] done", "- [x] done\n- [ ] next"])
+def test_legacy_finish_alias_matches_finish(tmp_path: Path, tasks: str) -> None:
+    """旧名の別名はfinishと同じ終了コード・出力・tasklist結果になる(成功時と失敗時)。"""
+    outcomes: list[tuple[int, str, str, str]] = []
+    for command in ("finish", LEGACY_FINISH):
+        root = tmp_path / command
+        steering = make_project(root)
+        target = steering / "tasklist.md"
+        target.write_text(tasklist("active", tasks), encoding="utf-8")
+        result = run_state_cli(root, command, "--harness", "Claude Code")
+        outcomes.append(
+            (
+                result.returncode,
+                result.stdout.replace(str(root), "<root>"),
+                result.stderr.replace(str(root), "<root>"),
+                without_timestamps(target.read_text(encoding="utf-8")),
+            )
+        )
+    assert outcomes[0] == outcomes[1]
+    if "[ ]" not in tasks:
+        assert outcomes[0][0] == 0
+        assert outcomes[0][1].rstrip().endswith("-> finish")
+        assert "- **状態**: complete" in outcomes[0][3]
+    else:
+        assert outcomes[0][0] == 1
+
+
+def test_help_lists_finish_but_hides_legacy_alias(tmp_path: Path) -> None:
+    result = run_state_cli(tmp_path, "--help")
+    assert result.returncode == 0
+    assert "finish" in result.stdout
+    assert re.search(rf"(?<![\w-]){LEGACY_FINISH}(?![\w-])", result.stdout) is None
 
 
 def test_write_transition_replace_failure_keeps_original_and_cleans_temporary(
@@ -361,3 +414,102 @@ def test_write_transition_replace_failure_keeps_original_and_cleans_temporary(
         state_mod.write_transition(target, "updated\n")
     assert target.read_text(encoding="utf-8") == "original\n"
     assert list(tmp_path.glob(".tasklist.md.*")) == []
+
+
+# --- R2'(同じ日付の complete と active)での --steering 省略時の対象 ---
+
+
+def make_same_day_projects(tmp_path: Path) -> tuple[Path, Path]:
+    """名前順では後になる完了済みと、作業中の active を同じ日付に置く。"""
+    done = make_project(tmp_path, "20261206-tech-stack-switch") / "tasklist.md"
+    done.write_text(tasklist("complete", "- [x] done"), encoding="utf-8")
+    active = make_project(tmp_path, "20261206-task-mvp") / "tasklist.md"
+    active.write_text(tasklist("active", "- [x] done"), encoding="utf-8")
+    return done, active
+
+
+def test_resolve_tasklist_without_steering_prefers_same_day_active(tmp_path: Path) -> None:
+    _, active = make_same_day_projects(tmp_path)
+    assert state_mod.resolve_tasklist(tmp_path, None) == active
+
+
+def test_cli_finish_without_steering_transitions_same_day_active(tmp_path: Path) -> None:
+    # 修正前は名前順で完了済みの方を選び、「completeからcompleteへは遷移できません」で失敗した
+    done, active = make_same_day_projects(tmp_path)
+    original_done = done.read_text(encoding="utf-8")
+    result = run_state_cli(tmp_path, "finish", "--harness", "Claude Code")
+    assert result.returncode == 0, result.stderr
+    assert state_mod.parse_task_state(active.read_text(encoding="utf-8")).value == "complete"
+    assert done.read_text(encoding="utf-8") == original_done
+
+
+# --- テンプレートの形(説明の節を外した新しい形と、説明の節を持つ旧い形) ---
+
+TEMPLATE_PATH = Path(__file__).parents[2] / "docs" / "procedures" / "templates" / "tasklist.md"
+# 説明をsteering手順へ移す前のテンプレートが持っていた節。過去のステアリングはこの形のまま残る
+LEGACY_GUIDANCE = """## タスク管理の原則
+
+- `active`: 作業系列が継続中。未完了を許容する
+- 最終品質ゲート、コミット、G3受け入れ記録、push、PRはチェックボックスにしない
+
+### フェーズとadd-featureステップ
+
+| フェーズ | 消化するステップ |
+|---|---|
+| 実装フェーズ（フェーズ1〜N） | ステップ5 |
+
+---
+
+"""
+
+
+def filled_template(*, legacy: bool) -> str:
+    """本物のテンプレートのプレースホルダーを記入値に置き換える。"""
+    text = TEMPLATE_PATH.read_text(encoding="utf-8")
+    text = text.replace("{YYYY-MM-DDTHH:MM:SS+TZ}", TIMESTAMP)
+    text = re.sub(r"\{[^{}\n]+\}", "記入済み", text)
+    if legacy:
+        first_phase = text.index("## フェーズ1:")
+        text = text[:first_phase] + LEGACY_GUIDANCE + text[first_phase:]
+    return text
+
+
+def history_body(text: str) -> str:
+    match = re.search(r"(?ms)^## 作業履歴\n(.*?)(?=^## )", text)
+    assert match is not None
+    return match.group(1)
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["template", "legacy-guidance"])
+def test_template_shapes_pass_transitions_and_lint(tmp_path: Path, legacy: bool) -> None:
+    lint_mod = sys.modules["steering_lint"]
+    steering = tmp_path / ".steering" / "20260728-template"
+    steering.mkdir(parents=True)
+    (steering / "requirements.md").write_text(
+        "# 要求内容\n\n- **関連Issue**: https://github.com/example/repo/issues/1\n",
+        encoding="utf-8",
+    )
+    (steering / "design.md").write_text("# 設計書\n", encoding="utf-8")
+    target = steering / "tasklist.md"
+
+    text = filled_template(legacy=legacy)
+    target.write_text(text, encoding="utf-8")
+    assert lint_mod.lint(tmp_path) == []
+
+    paused = pause(text)
+    # 中断記録は作業履歴の中に入り、後ろの節(旧い形の説明の節・`---`)に紛れない
+    assert "### 中断記録:" in history_body(paused)
+    assert "---" not in history_body(paused)
+    target.write_text(paused, encoding="utf-8")
+    assert lint_mod.lint(tmp_path) == []
+
+    resumed = state_mod.resume_text(
+        paused, harness="Codex", resume_at="フェーズ1", reason="再開", timestamp=TIMESTAMP
+    )
+    assert "### 再開記録:" in history_body(resumed)
+    finished = state_mod.finish_text(
+        resumed.replace("- [ ]", "- [x]"), harness="Codex", timestamp=TIMESTAMP
+    )
+    assert state_mod.parse_task_state(finished).value == "complete"
+    target.write_text(finished, encoding="utf-8")
+    assert lint_mod.lint(tmp_path, completion_target=steering) == []

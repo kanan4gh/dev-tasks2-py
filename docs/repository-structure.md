@@ -290,15 +290,15 @@ pytestの `tmp_path` などで外部状態を隔離し、利用者の `~/.task-p
 
 | 配置 | 責務 |
 |---|---|
-| `tests/test_*.py` | CLI、MCP、model、service、storage、usecaseなどプロダクト機能 |
-| `tests/adapters/` | ハーネス構成、実機受け入れ契約、Stop不在契約 |
+| `tests/test_*.py` | 既存の CLI、MCP、モデル、サービス、ストレージ、ユースケースのテスト |
+| `tests/adapters/` | Stop フックが配布されていないことを確認する構造テスト |
 | `tests/automation/` | GitHub Actionsが任意手動ミラーであること |
 | `tests/hooks/` | Claude Codeの非強制tasklistリマインド |
 | `tests/lint/` | steering状態・履歴、外部有料自動化、作業ツリー除外 |
-| `tests/procedures/` | add-feature、distill、展開手順、軽量パス基準 |
+| `tests/procedures/` | 展開・開発手順、ガードの契約、プロダクト文書との整合 |
 | `tests/scripts/` | ローカル品質ゲートとPRファイル重複検査 |
 
-新しいプロダクト機能のテストはルート直下、SDDハーネスや品質機構の不変条件は対応する分類ディレクトリへ置く。
+アプリの新規テストの配置は `AGENTS.md` の「アプリのテストの置き場」を参照する。SDD ハーネスや品質機構のテストは対応する分類ディレクトリへ置く。
 
 ---
 
@@ -306,13 +306,12 @@ pytestの `tmp_path` などで外部状態を隔離し、利用者の `~/.task-p
 
 ### `.steering/`
 
-作業単位の履歴を `.steering/YYYYMMDD-<task-name>/` に保存し、gitで追跡する。
+作業単位の履歴を `.steering/YYYYMMDD-<task-name>/` に保存し、適応度計測の基礎データとして Git で追跡する。
 
-- 通常パス: `requirements.md`, `design.md`, `tasklist.md`
-- 軽量パス: `requirements.md`, `tasklist.md`
+- 作成するファイル: `requirements.md`, `design.md`, `tasklist.md`
 - G3実機受け入れが必要な場合: `acceptance-record.md` を追加する
 
-作業状態とファイル要件は `docs/procedures/steering.md`、パス判定は `docs/procedures/add-feature.md` を正とする。
+作業状態とファイル要件は `docs/procedures/steering.md` を参照。旧形式の18件には `scripts/steering_lint.py` の限定列挙による互換措置がある。対象外の履歴には現行規則を適用する。
 
 ### `scripts/`
 
@@ -322,6 +321,7 @@ pytestの `tmp_path` などで外部状態を隔離し、利用者の `~/.task-p
 | `steering_state.py` | `active / paused / complete` の状態遷移 |
 | `steering_lint.py` | steeringの必須ファイル、Issue URL、状態、振り返りを検査 |
 | `metered_automation_lint.py` | 禁止する外部有料自動化の再混入を検査 |
+| `harness_checksum_lint.py` | 配布物とのハーネスゾーンの同一性を検査 |
 | `metered_automation_policy.json` | 検査シグネチャと対象範囲 |
 | `check_pr_file_overlap.py` | 複数PRの変更ファイル集合が重なるかを検査 |
 
@@ -352,7 +352,7 @@ pytestの `tmp_path` などで外部状態を隔離し、利用者の `~/.task-p
 | 永続化 | `src/task_cli/storage/` | `timer_storage.py` |
 | 複数層の調整 | `src/task_cli/usecases/` | `time_tracking_usecase.py` |
 | CLI・MCP共通の小さな基盤モジュール | `src/task_cli/` | `exceptions.py`, `duration.py` |
-| プロダクトテスト | `tests/` | `test_timer_service.py` |
+| 既存のプロダクトテスト | `tests/` | `test_timer_service.py` |
 | SDD・品質機構のテスト | `tests/<分類>/` | `lint/test_steering_state.py` |
 | 永続ドキュメント | `docs/` | `architecture.md` |
 | 作業単位の記録 | `.steering/YYYYMMDD-<task-name>/` | `tasklist.md` |
@@ -371,15 +371,18 @@ pytestの `tmp_path` などで外部状態を隔離し、利用者の `~/.task-p
 
 | ファイル | 役割 |
 |---|---|
-| `AGENTS.md` | SDDプロセス、プロダクト、技術スタックのハーネス中立な正典 |
+| `AGENTS.md` | SDDプロセスとハーネス運用の中立な正典 |
 | `pyproject.toml` | パッケージ、依存関係、CLI・MCP entry point、開発ツール設定 |
 | `uv.lock` | 解決済み依存関係の再現 |
+| `.python-version` | 開発環境で uv が選ぶ Python の版 |
+| `.platform-harness-source.json` | 同期元の出所とハーネスゾーンのチェックサム |
 | `.github/pull_request_template.md` | PRに記録する検証・受け入れ項目 |
-| `.github/workflows/steering-lint.yml` | 自動起動しない任意の品質ゲートミラー |
+| `.github/workflows/local-quality-gate.yml` | 自動起動しない任意の品質ゲートミラー |
 | `.mcp.json.example` | TaskCLI MCPサーバーの設定例 |
 | `.gitignore` | 仮想環境、キャッシュ、生成物などの追跡除外 |
+| `.claude/.gitignore` | Claude のローカル設定、フック状態、入れ子の作業ツリーの追跡除外 |
 | `.devcontainer/devcontainer.json` | 任意のコンテナ開発環境 |
 | `docs/external-automation-policy.md` | ローカル品質ゲートと外部自動化の境界 |
 | `README.md` | 利用者向けインストール・操作方法 |
 
-除外ファイルと生成物は `.gitignore` を正とする。利用者のタスクデータはリポジトリ外の `~/.task-py/` に保存する。
+除外規則はルートの `.gitignore` と `.claude/.gitignore` を参照する。利用者のタスクデータはリポジトリ外の `~/.task-py/` に保存する。

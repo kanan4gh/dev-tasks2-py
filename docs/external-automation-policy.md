@@ -20,7 +20,7 @@ LLMの判断やハーネスUIを確認する場合は`docs/procedures/harness-ac
 
 ### GitHub Actions（任意）
 
-workflowは配布互換性のため残すが、既定では無効とし、ファイル上のトリガーも`workflow_dispatch`だけにする。PR、push、scheduleでは起動しない。予算、権限、組織方針を確認した利用者だけが明示操作で有効化・手動実行でき、Actionsの成功はPR完了条件にしない。
+workflowは配布互換性のため残す。ファイル上のトリガーは`workflow_dispatch`だけで、PR、push、scheduleでは起動しない。GitHub上の有効・無効の状態は管理しない。有効でも、明示的に手動実行しない限り動かないためである（テンプレートから作ったリポジトリでは、作成時から有効になる）。手動実行は予算、権限、組織方針を確認した利用者だけが行い、Actionsの成功はPR完了条件にしない。
 
 ## Metered Automation Lint
 

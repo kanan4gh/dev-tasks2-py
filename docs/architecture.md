@@ -9,6 +9,8 @@
 | Python | 3.12 以上 |
 | uv | 0.11 以上 |
 
+開発用の Python は `.python-version` で 3.12 を指定する。パッケージの互換範囲は `pyproject.toml` の `requires-python` を参照。
+
 **選定理由**:
 
 - **Python 3.12** — 型ヒントの表現力が高く（`X | Y` 構文、`TypeAlias` 等）、pydantic との親和性に優れる。
@@ -55,7 +57,9 @@
 |------|-----------|------|-----------------|
 | pytest | latest | テストフレームワーク | vitest |
 | pytest-cov | latest | カバレッジ計測 | vitest --coverage |
-| pyright | latest | 静的型チェック | tsc |
+| basedpyright | latest | 静的型チェック | tsc |
+
+任意の devcontainer ではセットアップ時に AWS CLI v2 を手動導入する設定を使い、ホストの Obsidian リポジトリをマウントする。設定は `.devcontainer/` を参照。
 
 ---
 

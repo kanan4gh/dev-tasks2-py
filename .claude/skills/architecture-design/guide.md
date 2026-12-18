@@ -1,8 +1,12 @@
 # アーキテクチャ設計ガイド
 
+> **技術スタックについて**: 本ガイドのコード例・ファイル名・ツール名は、TypeScript(Node.js)のプロジェクトを例にしている。既定の技術スタックではない。プロジェクトの技術スタック(`docs/architecture.md`)に合わせて読み替える。
+
 ## 基本原則
 
 ### 1. 技術選定には理由を明記
+
+以下は TypeScript(Node.js)を選んだ場合の書き方の例である。
 
 **悪い例**:
 ```
@@ -67,11 +71,11 @@ class CLI {
 ```typescript
 // 責務: ビジネスロジックの実装
 class TaskService {
-  // ビジネスロジック: 優先度の自動推定
+  // ビジネスロジック: 重要度の自動推定
   async create(data: CreateTaskData): Promise<Task> {
     const task = {
       ...data,
-      estimatedPriority: this.estimatePriority(data),
+      estimatedImportance: this.estimateImportance(data),
     };
     return this.repository.save(task);
   }
@@ -155,6 +159,8 @@ class ArchiveService {
 ## 依存関係管理
 
 ### バージョン管理方針
+
+以下は npm(`package.json`)の場合の例である。他の技術スタックでも、同じ方針をその依存定義とロックファイル(例: Python なら `pyproject.toml` と `uv.lock`)で表す。
 
 ```json
 {

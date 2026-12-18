@@ -6,7 +6,7 @@
 
 仕様とプロセスの正典は次の文書に置き、本書では日常作業に必要な入口だけを示す。
 
-- SDDプロセスと技術スタック: `AGENTS.md`
+- SDDプロセス: `AGENTS.md`
 - 作業計画・状態遷移・振り返り: `docs/procedures/steering.md`
 - アーキテクチャ: `docs/architecture.md`
 - ファイル配置と依存方向: `docs/repository-structure.md`
@@ -72,7 +72,7 @@ Dev Containerでは `.devcontainer/postCreate.sh` がuvと開発ツールを準�
 ```bash
 uv run python3 scripts/steering_state.py pause --help
 uv run python3 scripts/steering_state.py resume --help
-uv run python3 scripts/steering_state.py complete --help
+uv run python3 scripts/steering_state.py finish --help
 ```
 
 ---
@@ -218,7 +218,7 @@ def test_missing_task_raises_app_error(tmp_path: Path) -> None:
 
 ### 配置
 
-- プロダクト機能のテスト: `tests/test_<対象>.py`
+- 既存のプロダクト機能のテスト: `tests/test_<対象>.py`。新規の配置は `AGENTS.md` の「アプリのテストの置き場」を参照する。
 - ハーネス・規律・スクリプトのテスト: `tests/<分類>/test_<対象>.py`
 
 詳細な分類は `docs/repository-structure.md` を参照する。
@@ -247,11 +247,11 @@ PR前の品質保証の正は次のコマンドである。
 uv run python3 scripts/local_quality_gate.py --steering YYYYMMDD-<task-name>
 ```
 
-このゲートはpytest、ruff、basedpyright、steering lint、外部有料自動化lintを固定順で実行する。ネットワークやLLMを呼び出さない。対象steeringのタスク・振り返りを完了し、`complete` へ遷移した後に実行する。
+このゲートは pytest、Ruff、basedpyright、steering lint、外部有料自動化 lint、ハーネスチェックサム lint を実行する。GitHub Actions や LLM を起動せずローカルで実行する。プロダクトテストにはループバック通信と wheel のビルドが含まれる。対象 steering のタスクと振り返りを完了し、`complete` へ遷移した後に実行する。
 
 ### GitHub Actions
 
-`.github/workflows/steering-lint.yml` は、利用権限と予算がある場合だけ明示的に起動する任意の手動ミラーである。PR、push、scheduleでは自動起動せず、その成功をPR完了の必須証拠にしない。
+`.github/workflows/local-quality-gate.yml` は、利用権限と予算がある場合だけ明示的に起動する任意の手動ミラーである。PR、push、scheduleでは自動起動せず、その成功をPR完了の必須証拠にしない。
 
 ### 対話型実機受け入れ
 
@@ -316,7 +316,7 @@ PRは `gh pr create` で作成できる。マージはプロジェクトオー�
 
 リリースする場合は次の順序で進める。
 
-1. フィーチャー PR の中で `pyproject.toml` の `version` を更新し、`uv lock` で `uv.lock` も更新する(add-feature ステップ7。マージ後に更新だけの PR を出さない)
+1. add-feature ステップ7の振り返りで、リリースする場合は `complete` への遷移前に `pyproject.toml` の `version` を更新し、`uv lock` で `uv.lock` も更新する。版の更新は同じフィーチャー PR に含める。
 2. ローカル品質ゲートを通し、PRで `main` へマージする
 3. 関連GitHub Issuesが閉じていることを確認し、未完了ならリリース前に閉じる
 4. マージ済みコミットからGitHub Releaseを作成する
