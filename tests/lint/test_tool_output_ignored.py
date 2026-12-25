@@ -24,7 +24,7 @@ IGNORED_PATHS = (
 TRACKED_PATHS = (
     ".claude/.gitignore",
     ".claude/settings.json",
-    ".claude/hooks/remind_tasklist_update.py",
+    ".claude/hooks/.gitkeep",
     ".mcp.json.example",
 )
 

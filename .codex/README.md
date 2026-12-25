@@ -23,7 +23,7 @@
 
 ## trust要件
 
-`.codex/`配下のエージェント定義は、Codex CLIでプロジェクトをtrustした場合にロードされます。Stopフックと`.codex/hooks.json`は配布しないため、フック固有のtrust承認はありません。初回trustと実機受け入れは`docs/procedures/harness-acceptance.md`に従い、対話型セッションで行います。
+`.codex/`配下のエージェント定義は、Codex CLIでプロジェクトをtrustした場合にロードされます。Stopフックと`.codex/hooks.json`は配布しないため、フック固有のtrust承認はありません。初回trustは対話型セッションで行います。
 
 ## サンドボックスと承認
 
@@ -34,11 +34,19 @@
 | `git worktree add`、`git add`、`git commit` | `.git` は書き込み可能なルート内でも保護されます。worktree の Git 管理ファイルの参照先も保護対象です。 |
 | `.agents/`、`.codex/` のアダプタ編集 | 書き込み可能なルート直下にあるこれらのディレクトリは保護対象です。 |
 | `git push`、`gh pr create` | GitHub への通信が必要です。サンドボックス内でネットワークが使えない場合は承認を求めます。 |
-| `uv sync`、`uv run` | uv のキャッシュが書き込み可能な範囲の外にある場合や、依存の取得に制限されたネットワークが必要な場合があります。 |
+| `uv sync`、`uv lock`、`uv python find`、`uv run` | uv のキャッシュや依存取得の通信がサンドボックスで制限される場合があります。macOS では、`uv sync`、`uv lock`、`uv python find` がシステムのネットワーク設定の取得時に止まることがあります。 |
+| ローカル通信を使うテスト | macOS のサンドボックスでは、ループバックアドレスでの待ち受けが制限される場合があります。 |
 
 サンドボックス外のコマンドに保存した許可は、規則に記録された引数列の先頭部分に一致する場合に適用されます。`uv run` に続く引数が異なると、別の承認が必要になることがあります。PR 前は下の環境変数を付けた単一の品質ゲートを使います。環境の準備などでサンドボックス外の実行が必要になり、保存済みの許可が適用されない場合は、その操作に必要な承認を求めます。 [OpenAI のコマンド規則](https://learn.chatgpt.com/docs/agent-configuration/rules)
 
 ### uv キャッシュへの書き込み
+
+新しい作業ツリーの最初の同期では、`.venv/` の外にある書き込める場所を uv のキャッシュに指定します。キャッシュを先に `.venv/` の下に作ると、uv が既存のディレクトリを無効な仮想環境として扱うことがあります。macOS では、作業ツリーのルートでたとえば次のように実行できます。
+
+```bash
+uv_cache_dir=$(mktemp -d /private/tmp/platform-harness-uv-cache.XXXXXX)
+UV_CACHE_DIR="$uv_cache_dir" uv sync --locked
+```
 
 対象の作業ツリーで、現在の依存関係に合わせて `uv sync` が済んでいれば、品質ゲートを作業ツリーのルートで次のように実行できます。`UV_CACHE_DIR` を Git が除外する `.venv/` の下に置き、`UV_NO_SYNC=1` で同期済みの仮想環境を使います。環境変数はゲートから起動される `uv run` にも引き継がれます。依存関係やロックファイルを変更したら、先に仮想環境を同期し直します。例の `<ステアリング名>` は、今回の作業のステアリングディレクトリ名へ置き換えます。 [uv の環境変数](https://docs.astral.sh/uv/reference/environment/#uv_no_sync)
 
@@ -74,7 +82,6 @@ CodexはStopフックを使いません。未完了の`active`作業があって
 | 項目 | Claude Code | Codex |
 |---|---|---|
 | Stopフック | なし | なし |
-| 編集中のtasklistリマインド | PostToolUseで非強制通知 | なし。tasklistを自律的に即時更新 |
 | サブエージェント | `.claude/agents/*.md` | `.codex/agents/*.toml` |
 
 状態遷移・通常lint・完了lintはハーネス中立スクリプトを共有するため、上記のUI差が成果物の意味を変えることはありません。

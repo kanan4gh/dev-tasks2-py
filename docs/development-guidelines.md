@@ -230,7 +230,6 @@ uv run pytest
 uv run ruff check .
 uv run basedpyright
 uv run python3 scripts/steering_lint.py
-uv run python3 scripts/metered_automation_lint.py
 ```
 
 対象を絞って反復する場合は、たとえば `uv run pytest tests/test_models.py` のように実行する。PR前は個別コマンドの寄せ集めではなく、次節の単一ゲートを使う。
@@ -247,15 +246,15 @@ PR前の品質保証の正は次のコマンドである。
 uv run python3 scripts/local_quality_gate.py --steering YYYYMMDD-<task-name>
 ```
 
-このゲートは pytest、Ruff、basedpyright、steering lint、外部有料自動化 lint、ハーネスチェックサム lint を実行する。GitHub Actions や LLM を起動せずローカルで実行する。プロダクトテストにはループバック通信と wheel のビルドが含まれる。対象 steering のタスクと振り返りを完了し、`complete` へ遷移した後に実行する。
+このゲートは pytest、Ruff、basedpyright、steering lint、ハーネスチェックサム lint を実行する。GitHub Actions や LLM を起動せずローカルで実行する。プロダクトテストにはループバック通信と wheel のビルドが含まれる。対象 steering のタスクと振り返りを完了し、`complete` へ遷移した後に実行する。
 
 ### GitHub Actions
 
 `.github/workflows/local-quality-gate.yml` は、利用権限と予算がある場合だけ明示的に起動する任意の手動ミラーである。PR、push、scheduleでは自動起動せず、その成功をPR完了の必須証拠にしない。
 
-### 対話型実機受け入れ
+### ハーネスの設定の人の確認
 
-ハーネスの構成・権限・フックを変更した場合は `docs/procedures/harness-acceptance.md` に従う。利用許可済みのIDEまたは対話型CLIを使い、従量課金型LLMの非対話実行を標準受け入れに使わない。
+権限・フック・承認ポリシー・サンドボックス・MCPの有効化や許可を変更した場合は、`docs/procedures/add-feature.md` のステップ4にある「ハーネスの設定を変える機能」に従い、マージ前に人が対話型のセッションで確認する。従量課金型LLMの非対話実行は使わない。
 
 純ドキュメント変更は実行時の観察対象がないため、実挙動検証をスキップし、変更差分と文書品質をレビューする。
 
@@ -296,8 +295,8 @@ Closes #<Issue番号>
 `.github/pull_request_template.md` に従い、次を記録する。
 
 - 変更概要・理由・内容
-- 実行したローカル品質ゲート、日時、結果
-- 対話型実機受け入れの要否と理由
+- 実行したローカル品質ゲート、日時、結果、検査した tree
+- 人の確認が必要な項目（なければ「なし」）
 - 関連Issueを閉じる `Closes #<番号>`
 
 PRは `gh pr create` で作成できる。マージはプロジェクトオーナーが判断する。
@@ -359,4 +358,4 @@ READMEは利用者向けマニュアルである。次の場合は同じ作業�
 - [ ] `AppError`、型注釈、レイヤー依存の規則を守っている
 - [ ] 不要なデバッグ出力、コメントアウト、秘密情報が残っていない
 - [ ] 対象steeringを明示したローカル品質ゲートが成功している
-- [ ] PR本文に検証結果、受け入れ判定、関連Issueを記載した
+- [ ] PR本文に検証結果、人の確認が必要な項目、関連Issueを記載した

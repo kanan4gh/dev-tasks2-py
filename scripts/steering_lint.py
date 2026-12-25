@@ -11,8 +11,8 @@
 - G1: 完了検査対象がcomplete相当
 
 「最新のステアリング」の選択規則は select_latest_steering だけが定める。
-.claude/hooks/remind_tasklist_update.py もこのモジュールを読み込むため、
-フックと同じく標準ライブラリだけを使い、Python 3.9以上で動くように書く。
+手順書は uv を通さず python3 で直接動かす(macOS 標準は 3.9)ため、
+標準ライブラリだけを使い、Python 3.9以上で動くように書く。
 """
 
 from __future__ import annotations
@@ -557,6 +557,14 @@ def _completion_baseline(project_root: Path, base: str | None) -> str | None:
 
 
 def changed_completion_targets(project_root: Path, base: str | None) -> set[Path]:
+    """PR差分に含まれる日付付きステアリングを返す。
+
+    baseとHEADの共通祖先から作業ツリーまでを比べる。コミット済み・ステージ済み・作業中の
+    変更に加え、無視されていない未追跡ファイルも見る。baseは、指定がなければ
+    origin/HEAD、origin/main、ローカルのmainの順で探す。どれもなく、シャローでない
+    リポジトリがコミット前か初回コミットだけなら、空の履歴と比べる(追跡済みもすべて対象)。
+    それ以外でbaseや共通祖先が見つからなければValueError。
+    """
     baseline = _completion_baseline(project_root, base)
     paths = _git_output(
         project_root, "ls-files", "-z", "--others", "--exclude-standard", "--", ".steering/"

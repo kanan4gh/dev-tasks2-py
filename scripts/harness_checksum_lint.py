@@ -28,6 +28,7 @@ SUPPORTED_ALGORITHMS = ("sha256",)
 DEVIATIONS_HEADING = "## 差分の一覧"
 HEX_PATTERN = re.compile(r"[0-9a-f]{64}")
 FIRST_CODE_SPAN = re.compile(r"`([^`]+)`")
+TABLE_SEPARATOR = re.compile(r"(?<!\\)(?:\\\\)*\|")
 
 HOW_TO_FIX = """\
 直し方(ファイルごとに選ぶ):
@@ -115,43 +116,39 @@ def load_record(root: Path) -> Record | None:
 
 
 def load_deviation_targets(root: Path) -> tuple[str, ...]:
-    """差分の記録の表から、各行の「対象」の最初のコードスパンの path を返す。
-
-    `/` で終わる path はディレクトリ、節だけを書いた行はファイル全体を表す。
-    記録のファイルがなければ、差分はない。
-    """
+    """差分の記録の表から、同一性の検査から外すパスを読む。"""
     path = root / DEVIATIONS_PATH
     if not path.is_file():
         return ()
-    targets: list[str] = []
+    return tuple(target for target, _ in parse_deviation_rows(path.read_text(encoding="utf-8")))
+
+
+def parse_deviation_rows(text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """対象が正規化された相対パスの行を、残りの列とともに返す。"""
+    rows: list[tuple[str, tuple[str, ...]]] = []
     in_section = False
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in text.splitlines():
         if line.startswith("## "):
             in_section = line.strip() == DEVIATIONS_HEADING
             continue
         if not in_section or not line.lstrip().startswith("|"):
             continue
-        cells = line.strip().strip("|").split("|")
-        target = cells[0].strip()
-        if not target or target == "対象" or set(target) <= {"-", ":", " "}:
-            continue
-        match = FIRST_CODE_SPAN.search(target)
+        first, *cells = TABLE_SEPARATOR.split(line.strip().removeprefix("|").removesuffix("|"))
+        match = FIRST_CODE_SPAN.search(first)
         if match is None:
             continue
-        candidate = match.group(1).strip()
         try:
-            targets.append(_validate_relative_path(candidate, label=DEVIATIONS_PATH))
+            target = _validate_relative_path(match.group(1).strip(), label=DEVIATIONS_PATH)
         except ChecksumRecordError:
             # path でないコードスパン(設定のキー等)で始まる行は、ファイルを除かない
             continue
-    return tuple(targets)
+        rows.append((target, tuple(cell.strip() for cell in cells)))
+    return tuple(rows)
 
 
-def _is_excluded(path: str, targets: Sequence[str]) -> bool:
-    return any(
-        path == target or (target.endswith("/") and path.startswith(target))
-        for target in targets
-    )
+def deviation_matches(path: str, target: str) -> bool:
+    """節単位の行はファイル全体、ディレクトリの行はその配下に当たる。"""
+    return path == target or (target.endswith("/") and path.startswith(target))
 
 
 def verify(root: Path, record: Record, targets: Sequence[str]) -> Result:
@@ -160,7 +157,7 @@ def verify(root: Path, record: Record, targets: Sequence[str]) -> Result:
     excluded: list[str] = []
     checked = 0
     for relative, expected in sorted(record.files.items()):
-        if _is_excluded(relative, targets):
+        if any(deviation_matches(relative, target) for target in targets):
             excluded.append(relative)
             continue
         checked += 1

@@ -7,10 +7,8 @@
 ```
 .claude/
 ├── README.md              # このファイル
-├── settings.json          # Claude Code設定（パーミッション・非強制フック登録）
-├── hooks/                 # 非強制リマインド
-│   ├── remind_tasklist_update.py    # PostToolUseフック
-│   └── state/             # 揮発状態（Git管理外）
+├── settings.json          # Claude Code設定（パーミッション）
+├── hooks/                 # フックの置き場（登録なし。.gitkeepだけ）
 ├── commands/              # スラッシュコマンド（/コマンド名で呼び出す）
 │   ├── setup-project.md   # /setup-project
 │   ├── add-feature.md     # /add-feature
@@ -33,7 +31,7 @@
 
 ## settings.json
 
-パーミッション(スキル8つ+検証系・読み取り系コマンドのallow)と非強制PostToolUseフックを登録している。Stopフックは登録しない。
+パーミッション(スキル8つ+検証系・読み取り系コマンドのallow)を登録している。フックは登録しない。
 
 **設計方針**: `defaultMode` は設定しない(通常モード)。「読み取り・検証=自動 / 書き込み・外部操作=都度確認」の境界で allow リストを構成する。完全自動実行フロー(`/add-feature`)と bypassPermissions の組み合わせはガードレールゼロになるため採用しない。allow の追加は `/fewer-permission-prompts` による実績ベースで行う。
 
@@ -43,34 +41,14 @@
 |------|----|------|
 | `permissions.allow` | スキル8つ | ドキュメント作成6+steering+distillは確認なしに実行される |
 | `permissions.allow` | `uv run pytest*` 等の検証系、`git status/diff/log` の読み取り系 | 副作用のないコマンドのみ自動実行 |
-| `hooks.PostToolUse` | remind_tasklist_update.py | Edit/Writeが5回続いてもtasklist.mdが更新されない場合にリマインドを注入(非強制) |
 
 ### フック（hooks/）
 
-編集中のtasklist更新忘れを減らす非強制の補助層。状態と完了規律の正は`scripts/steering_state.py`と`scripts/steering_lint.py`にある。
+フックは登録していない。tasklistの更新漏れは、`scripts/steering_state.py`の完了遷移と`scripts/steering_lint.py`の完了検査が止める。`hooks/.gitkeep`は、`pyproject.toml`の型検査の対象にあるフォルダーを残すために置く。
 
-- フックの追加は「スクリプト+テスト(`tests/hooks/`)+settings.json登録」の3点セットで行う
-- テストは `uv run pytest` で実行する
 - Stopイベントへは登録しない。応答終了は状態変更や完了判定の契機ではない
-- 初回trust、承認UI、応答の終了非ブロック確認は`docs/procedures/harness-acceptance.md`に従う
-
-**実行環境の前提**:
-
-- フックは`uv`を経由せず、`PATH`上の`python3`で直接起動する。macOS標準のPython 3.9が使われることもあるため、標準ライブラリだけを使い、Python 3.9以上で動くように書く(`from __future__ import annotations`を必ず付ける)。ハーネスの開発に使うPython 3.12とは別の条件である
-- フックの不具合で作業を止めない(fail-open)。処理中の例外は握りつぶし、終了コード0で終える。ただし、構文エラーやimport時のエラーは、`main()`の例外処理より前に起きるため防げない。`tests/hooks/`は、すべてのフックについて3.9の構文とfuture importを静的に調べるが、新しい書き方のf-stringや3.10以降の標準ライブラリなどは検出できない。`remind_tasklist_update.py`は実際に起動して確かめる(使える環境では`/usr/bin/python3`でも)。フックを足すときは、3.9で起動するテストも足す
-
-**対象のステアリング**(`remind_tasklist_update.py`):
-
-- 「最新のステアリング」の選択と未完了の判定は、フック自身と同じチェックアウトの`scripts/steering_lint.py`(`select_latest_steering`)に委ねる。規則の説明は`docs/procedures/steering.md`の「最新のステアリング」の選択にある。そのため`scripts/steering_lint.py`も、フックと同じく標準ライブラリだけを使い、Python 3.9以上で動くように書く(`tests/hooks/`が3.9の構文を静的に調べる)。読み込めないときは、fail-openでリマインドを出さない
-
-**対象の作業ツリー**(`remind_tasklist_update.py`):
-
-- `CLAUDE_PROJECT_DIR`はworktreeに入っても起動元のままで、実行されるスクリプトも起動元のものである。そのためこの値(なければ現在のディレクトリ)は起動元のリポジトリを特定するためだけに使い、編集したファイルの場所から、同じリポジトリの最も近い作業ツリーを選ぶ
-- 選んだ作業ツリーの`.steering/`と`.claude/hooks/state/`を使う。編集回数は作業ツリーごとに数える
-- 別のリポジトリ(起動元の中にあるものを含む)のファイルや、どのリポジトリにも属さないファイルの編集では何もしない。submoduleのファイルは、gitのデータが起動元のリポジトリの`.git/modules/`(worktreeでは`.git/worktrees/<名前>/modules/`)にある場合だけ、それを含む作業ツリーの編集として扱う
-- `.git`が不正なときや、その参照先がないとき(ホストで作ったworktreeをdevcontainerで開いた場合など)は、外側の作業ツリーを探さず、何もしない
-- シンボリックリンク経由のファイルは、実際の場所で判定する
-- 起動元に`.git`がないとき(git管理外、リポジトリのサブディレクトリからの起動など)は、起動元の配下のファイルだけを対象にし、起動元をルートとする
+- 派生でフックを足すときは、スクリプト・テスト・`settings.json`の登録をそろえ、フックの不具合で作業を止めない(fail-open)ように書く。`python3`で直接起動するフックは、macOS標準のPython 3.9でも動くように書き、起動して確かめる(構文とimportのエラーはfail-openでは防げない)
+- 権限やフックを変えたら、add-feature 手順ステップ4の「ハーネスの設定を変える機能」に従って人が確かめる
 
 ### settings.local.json について
 
@@ -80,65 +58,13 @@
 
 ## コマンド（commands/）
 
-スラッシュコマンドは `claude` セッション内で `/コマンド名` として呼び出します。
+Claude Code の対話セッションで呼び出します。
 
-### `/setup-project`
-
-**用途**: プロジェクト開始時に `docs/` 以下の6つの永続ドキュメントを対話的に作成する。
-
-**実行タイミング**: このテンプレートから新しいリポジトリを作成した直後。
-
-**動作フロー**（手順の正は `docs/procedures/setup-project.md`）:
-1. 最新のmainから `feature/setup-project` ブランチを作成（Issue・ステアリングは作らない。AGENTS.mdの規約の例外）
-2. `docs/ideas/` 内のファイルを読み込み、インプットとして利用。なければ対話で要求を聞き取る（プロジェクトの目的を含む）
-3. `prd-writing` スキルで `docs/product-requirements.md` を作成し、**AskUserQuestionで承認確認**（承認/修正の選択式。PRDはスキップ不可）
-4. 以降、`functional-design` → `architecture-design` → `repository-structure` → `development-guidelines` → `glossary-creation` の順に作成し、各ドキュメントごとにAskUserQuestionで承認確認（承認して次へ/修正を指示する/スキップ）。承認された文書ごとにコミットする
-5. 承認済みドキュメントの誤りに気づいたら、編集する前に承認を求め、独立のコミットで訂正する
-6. ローカル品質ゲートを実行し、ユーザーに確認してからpush・PR作成
-
-**カスタマイズ方法**: `commands/setup-project.md` の「ステップ」を編集することで、作成するドキュメントの順序・内容を変更できます。
-
----
-
-### `/add-feature <機能名>`
-
-**用途**: 新機能を完全自動で実装する（ステアリングファイル作成 → 実装ループ → 検証 → 振り返り）。
-
-**実行例**:
-```
-/add-feature ユーザー認証
-```
-
-**動作フロー**:
-1. worktree+フィーチャーブランチを作成し作業を隔離（mainを汚さない機構的担保）
-2. `.steering/YYYYMMDD-機能名/` ディレクトリを作成
-3. ビルトイン `Explore` エージェントで既存パターンを調査
-4. ビルトイン `Plan` エージェントの実装計画を下敷きに、`steering` スキル（計画モード）でステアリングファイル3点を生成
-5. **計画をプランモードで提示し、ユーザー承認を得る**（このワークフロー唯一の承認ゲート）
-6. 承認後、`tasklist.md` の**実装フェーズ**が完了するまで実装ループを自動実行（後続フェーズの先取りは禁止）
-7. 4段検証を実行し、4段検証フェーズを消化（段1: pytest/ruff/basedpyright → 段2: 変更種別に応じた実挙動確認 → 段3: `/code-review` → 段4: `implementation-validator`＋手順書ステップ4の対象文書（スキルを含む）を変更した場合は `doc-reviewer` を並列起動。`doc-reviewer` は確認方法を「文書レビュー」とした受け入れ条件の合否も判定する）
-8. `steering` スキル（振り返りモード）で振り返りとdocs更新を完了し、全チェックを`[x]`にして`steering_state.py finish`を実行
-9. 最終品質ゲートを1回実行→コミット→push→PR作成→worktree後片付け（マージはユーザー判断）。ハーネスのアダプタ構成・権限・フックを変更した場合はステップ8-BのG3実機受け入れを挟む
-
-**重要な設計思想**: **「計画は承認必須・実装は自動」**。承認ゲートは計画提示の1箇所だけです。`tasklist.md`のフェーズとステップの対応は [add-feature 手順のステップ4の5](../docs/procedures/add-feature.md#steering-phases)を参照してください。
-
-**カスタマイズ方法**: ステップ6・段1の `uv run pytest` 等はハーネスの必須コマンドで、プロダクトの技術スタックにかかわらず残します。プロダクト固有の検査は `docs/development-guidelines.md` のプロダクトの確認コマンドに書けば、段1で実行されます（`docs/procedures/add-feature.md` の「プロダクトの道具の導入」）。
-
----
-
-### `/review-docs <ドキュメントパス>`
-
-**用途**: 特定のドキュメントの品質を詳細レビューする。
-
-**実行例**:
-```
-/review-docs docs/product-requirements.md
-```
-
-**動作フロー**:
-1. `doc-reviewer` エージェントを起動
-2. 完全性・明確性・一貫性・実装可能性・測定可能性の5観点で評価
-3. スコアと改善提案をレポートとして出力
+| 呼び出し | 用途 | 共通手順 | Claude Code の割り当て |
+|---|---|---|---|
+| `/setup-project` | 初回セットアップで永続ドキュメントを作成 | [setup-project 手順](../docs/procedures/setup-project.md) | [setup-project.md](commands/setup-project.md) |
+| `/add-feature ユーザー認証` | 計画の承認を経て機能を追加 | [add-feature 手順](../docs/procedures/add-feature.md) | [add-feature.md](commands/add-feature.md) |
+| `/review-docs docs/product-requirements.md` | ドキュメントを詳細レビュー | [review-docs 手順](../docs/procedures/review-docs.md) | [review-docs.md](commands/review-docs.md) |
 
 ---
 
@@ -235,9 +161,9 @@
 
 ### テストコマンドを変更する（他スタックへの複製時）
 
-`commands/add-feature.md` の段1にある `uv run pytest` / `uv run ruff check` / `uv run basedpyright` は、ハーネス自身（`scripts/`・`tests/`・フック）を検証するハーネスの必須コマンドです。プロダクトが Python 以外でも削除しません。
+[AGENTS.md の「ハーネスの必須コマンド」](../AGENTS.md#ハーネスの必須コマンド)にある `uv run pytest` / `uv run ruff check .` / `uv run basedpyright` などは、ハーネス自身（`scripts/`・`tests/`）を検証するコマンドです。プロダクトが Python 以外でも削除しません。
 
-プロダクトの検査（例: Node.js なら `npm test`、`npm run lint`）は、段1を編集するのではなく、`docs/development-guidelines.md` のプロダクトの確認コマンドに書きます。段1はそれも実行します。プロダクトの道具の設定の対象ファイルは、`docs/procedures/add-feature.md` の「プロダクトの道具の導入」にあります。
+プロダクトの検査（例: Node.js なら `npm test`、`npm run lint`）は、この一覧に足さず、`docs/development-guidelines.md` のプロダクトの確認コマンドに書きます。[add-feature 手順の段1](../docs/procedures/add-feature.md#段1-静的検証)は、両方を実行します。プロダクトの道具の設定の対象ファイルは、`docs/procedures/product-tooling.md` にあります。
 
 **注意**: 技術スタック（`docs/architecture.md`）と確認コマンドの不整合は検証層を無効化します。道具を入れる・変えるときは、`docs/procedures/add-feature.md` の「プロダクトの道具の導入」に従って確認コマンドも直してください。
 

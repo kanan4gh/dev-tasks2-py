@@ -79,12 +79,10 @@ dev-tasks2-py/
 │           └── js/
 ├── tests/
 │   ├── test_*.py                         # プロダクト機能のテスト
-│   ├── adapters/                         # ハーネス受け入れ契約
+│   ├── adapters/                         # アダプタの構造
 │   ├── automation/                       # 任意ワークフローの構造
-│   ├── hooks/                            # 非強制フック
-│   ├── lint/                             # steering・外部自動化規律
-│   ├── procedures/                       # SDD手順の不変条件
-│   └── scripts/                          # 品質スクリプトの単体テスト
+│   ├── lint/                             # steering の互換措置・型検査と除外の範囲
+│   └── procedures/                       # ガードの契約・文書の現行化
 ├── docs/
 │   ├── product-requirements.md
 │   ├── functional-design.md
@@ -101,9 +99,7 @@ dev-tasks2-py/
 │   ├── local_quality_gate.py
 │   ├── steering_state.py
 │   ├── steering_lint.py
-│   ├── metered_automation_lint.py
-│   ├── metered_automation_policy.json
-│   └── check_pr_file_overlap.py
+│   └── harness_checksum_lint.py
 ├── reports/                               # 適応度などの計測成果物
 ├── .steering/                             # 作業単位の要求・設計・進捗履歴
 ├── .claude/ + CLAUDE.md                   # Claude Codeアダプタ
@@ -293,10 +289,8 @@ pytestの `tmp_path` などで外部状態を隔離し、利用者の `~/.task-p
 | `tests/test_*.py` | 既存の CLI、MCP、モデル、サービス、ストレージ、ユースケースのテスト |
 | `tests/adapters/` | Stop フックが配布されていないことを確認する構造テスト |
 | `tests/automation/` | GitHub Actionsが任意手動ミラーであること |
-| `tests/hooks/` | Claude Codeの非強制tasklistリマインド |
-| `tests/lint/` | steering状態・履歴、外部有料自動化、作業ツリー除外 |
-| `tests/procedures/` | 展開・開発手順、ガードの契約、プロダクト文書との整合 |
-| `tests/scripts/` | ローカル品質ゲートとPRファイル重複検査 |
+| `tests/lint/` | 旧形式のsteeringの互換措置、型検査の範囲、生成物と作業ツリーの除外 |
+| `tests/procedures/` | 版の更新の手順、ガードの契約、プロダクト文書の現行化 |
 
 アプリの新規テストの配置は `AGENTS.md` の「アプリのテストの置き場」を参照する。SDD ハーネスや品質機構のテストは対応する分類ディレクトリへ置く。
 
@@ -309,7 +303,6 @@ pytestの `tmp_path` などで外部状態を隔離し、利用者の `~/.task-p
 作業単位の履歴を `.steering/YYYYMMDD-<task-name>/` に保存し、適応度計測の基礎データとして Git で追跡する。
 
 - 作成するファイル: `requirements.md`, `design.md`, `tasklist.md`
-- G3実機受け入れが必要な場合: `acceptance-record.md` を追加する
 
 作業状態とファイル要件は `docs/procedures/steering.md` を参照。旧形式の18件には `scripts/steering_lint.py` の限定列挙による互換措置がある。対象外の履歴には現行規則を適用する。
 
@@ -320,16 +313,13 @@ pytestの `tmp_path` などで外部状態を隔離し、利用者の `~/.task-p
 | `local_quality_gate.py` | pytest、ruff、型検査、各lintを固定順で実行する単一ゲート |
 | `steering_state.py` | `active / paused / complete` の状態遷移 |
 | `steering_lint.py` | steeringの必須ファイル、Issue URL、状態、振り返りを検査 |
-| `metered_automation_lint.py` | 禁止する外部有料自動化の再混入を検査 |
 | `harness_checksum_lint.py` | 配布物とのハーネスゾーンの同一性を検査 |
-| `metered_automation_policy.json` | 検査シグネチャと対象範囲 |
-| `check_pr_file_overlap.py` | 複数PRの変更ファイル集合が重なるかを検査 |
 
 ### ハーネスアダプタ
 
 | ハーネス | 配置 | 役割 |
 |---|---|---|
-| Claude Code | `CLAUDE.md`, `.claude/` | コマンド、スキル、エージェント、非強制フック、権限 |
+| Claude Code | `CLAUDE.md`, `.claude/` | コマンド、スキル、エージェント、権限 |
 | Codex | `.agents/skills/`, `.codex/` | スキル、エージェント、Codex固有の利用案内 |
 | Kiro | `.kiro/` | IDE / CLI向けスキルとエージェント |
 
@@ -353,7 +343,7 @@ pytestの `tmp_path` などで外部状態を隔離し、利用者の `~/.task-p
 | 複数層の調整 | `src/task_cli/usecases/` | `time_tracking_usecase.py` |
 | CLI・MCP共通の小さな基盤モジュール | `src/task_cli/` | `exceptions.py`, `duration.py` |
 | 既存のプロダクトテスト | `tests/` | `test_timer_service.py` |
-| SDD・品質機構のテスト | `tests/<分類>/` | `lint/test_steering_state.py` |
+| SDD・品質機構のテスト | `tests/<分類>/` | `lint/test_legacy_grandfather.py` |
 | 永続ドキュメント | `docs/` | `architecture.md` |
 | 作業単位の記録 | `.steering/YYYYMMDD-<task-name>/` | `tasklist.md` |
 
@@ -376,7 +366,7 @@ pytestの `tmp_path` などで外部状態を隔離し、利用者の `~/.task-p
 | `uv.lock` | 解決済み依存関係の再現 |
 | `.python-version` | 開発環境で uv が選ぶ Python の版 |
 | `.platform-harness-source.json` | 同期元の出所とハーネスゾーンのチェックサム |
-| `.github/pull_request_template.md` | PRに記録する検証・受け入れ項目 |
+| `.github/pull_request_template.md` | PRに記録する変更内容、ローカル品質ゲートの結果、人の確認が必要な項目 |
 | `.github/workflows/local-quality-gate.yml` | 自動起動しない任意の品質ゲートミラー |
 | `.mcp.json.example` | TaskCLI MCPサーバーの設定例 |
 | `.gitignore` | 仮想環境、キャッシュ、生成物などの追跡除外 |

@@ -18,18 +18,5 @@
     ],
     "deny": [],
     "ask": []
-  },
-  "hooks": {
-    "PostToolUse": [
-      {
-        "matcher": "Edit|Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/remind_tasklist_update.py"
-          }
-        ]
-      }
-    ]
   }
 }
