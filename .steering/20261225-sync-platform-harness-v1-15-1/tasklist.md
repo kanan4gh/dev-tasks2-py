@@ -12,18 +12,20 @@ _記録なし_
 
 ## フェーズ1: 取り込み（実装フェーズ / ステップ5）
 
-- [ ] base の OID、配布コミット、計画 ID を照合し直す
-- [ ] 承認された裁定と差分の記録を封印し、CLI の apply で取り込む
-- [ ] 適用の結果、出所、CLI の3ファイルの SHA-256 を記録する
+- [x] base の OID、配布コミット、計画 ID を照合し直す
+- [x] 承認された裁定と差分の記録を封印し、CLI の apply で取り込む
+- [x] 適用の結果、出所、CLI の3ファイルの SHA-256 を記録する
+  - 適用 2026-12-25 13:29:14〜13:29:15 JST。置換37（裁定1、差分の記録1を含む）、追加2、削除13、出所1の53パス。CLI の停止0回
+  - SHA-256: `sync_derived_project.py` `32bca4b3…640f340b`、`build_template_distribution.py` `1087b904…48ab`、`harness_checksum_lint.py` `5e3487b6…cb0e`
 
 ## フェーズ2: 参照の直し（実装フェーズ / ステップ5）
 
-- [ ] `tests/procedures/test_derived_project_rollout.py` を消す
-- [ ] `docs/ideas/` にある正典の写し5件を消す
-- [ ] `README.md` と `docs/architecture.md` の型検査のコマンドを直す
-- [ ] `docs/development-guidelines.md` の6か所を直す
-- [ ] `docs/repository-structure.md` の構成図、表、説明を直す
-- [ ] 事後の確認（衝突の印、チェックサム、旧パス・ファイル名・節名・用語の検索、除外設定）を行う
+- [x] `tests/procedures/test_derived_project_rollout.py` を消す
+- [x] `docs/ideas/` にある正典の写し5件を消す
+- [x] `README.md` と `docs/architecture.md` の型検査のコマンドを直す
+- [x] `docs/development-guidelines.md` の6か所を直す
+- [x] `docs/repository-structure.md` の構成図、表、説明を直す
+- [x] 事後の確認（衝突の印、チェックサム、旧パス・ファイル名・節名・用語の検索、除外設定）を行う
 
 ## フェーズ3: 4段検証（ステップ6）
 

@@ -316,5 +316,5 @@ uv sync
 uv run task-py --help  # 開発環境での実行
 
 uv run pytest          # テスト
-uv run pyright src     # 型チェック
+uv run basedpyright    # 型チェック
 ```

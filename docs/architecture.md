@@ -262,7 +262,8 @@ Web GUI は開いたまま放置されるため、`~/.task-py/` の mtime から
 ```bash
 uv run pytest                    # 全テスト
 uv run pytest --cov=src          # カバレッジ付き
-uv run pyright src tests         # 型チェック
+uv run ruff check .              # リント
+uv run basedpyright              # 型チェック
 ```
 
 ---
