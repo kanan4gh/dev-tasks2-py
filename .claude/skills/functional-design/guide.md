@@ -194,159 +194,39 @@ class FileStorage {
 
 #### 重要度自動推定アルゴリズムの例
 
-**目的**: タスクの期限、作成日時、ステータスから重要度を自動推定
+タスクの重要度は `high` / `medium` / `low`、機能の優先度は PRD の `P0` / `P1` / `P2` で表します。用語の区別は [用語集作成ガイド「2. 具体例を含める」](../glossary-creation/guide.md#2-具体例を含める) を参照します。以下の配点と閾値はアルゴリズムの説明用です。用語集の「期限24時間以内なら `high`」は別の判断基準の例です。
 
-**計算ロジック**:
+**入力**は評価時刻、タスクの期限（省略可）、作成日時、状態（`todo` / `in_progress` / `completed`）。**出力**はタスクの重要度です。
 
-##### ステップ1: 期限スコア計算（0-100点）
-```
-- 期限超過: 100点（最高）
-- 期限まで0-3日: 90点
-- 期限まで4-7日: 70点
-- 期限まで8-14日: 50点
-- 期限まで14日以上: 30点
-- 期限設定なし: 20点
-```
+時刻差は24時間単位に換算し、`floor` で小さい方の整数へ丸めます。期限を1時間過ぎた場合、残日数は −1 なので期限超過です。
 
-**計算式**:
-```typescript
-function calculateDeadlineScore(dueDate?: Date): number {
-  if (!dueDate) return 20;
+| 項目 | 区間と点数 | 重み |
+|---|---|---:|
+| 期限 | 超過（残日数 < 0）は100。0〜3日は90、4〜7日は70、8〜14日は50、15日以上は30、期限なしは20 | 50% |
+| 経過時間 | 作成から7日未満は20、7〜13日は40、14〜20日は60、21〜29日は80、30日以上は100 | 20% |
+| 状態 | `todo` は50、`in_progress` は100、`completed` は0 | 30% |
 
-  const now = new Date();
-  const daysRemaining = Math.floor((dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+| 総合点 | 出力 |
+|---|---|
+| 70点以上 | `high` |
+| 40点以上70点未満 | `medium` |
+| 40点未満 | `low` |
 
-  if (daysRemaining < 0) return 100;  // 期限超過
-  if (daysRemaining <= 3) return 90;
-  if (daysRemaining <= 7) return 70;
-  if (daysRemaining <= 14) return 50;
-  return 30;
-}
-```
-
-##### ステップ2: 経過時間スコア計算（0-100点）
-```
-- 作成から30日以上: 100点（最高）
-- 作成から21-30日: 80点
-- 作成から14-21日: 60点
-- 作成から7-14日: 40点
-- 作成から7日未満: 20点
+```text
+重要度を推定する(評価時刻, 期限, 作成日時, 状態):
+    if 期限あり:
+        残日数 = floor((期限 - 評価時刻) / 24時間)
+        期限点 = 期限の表を残日数で引く
+    else:
+        期限点 = 20
+    経過日数 = floor((評価時刻 - 作成日時) / 24時間)
+    経過点 = 経過時間の表を経過日数で引く
+    状態点 = 状態の表を状態で引く
+    総合点 = 期限点 × 0.5 + 経過点 × 0.2 + 状態点 × 0.3
+    return 総合点の表から重要度を返す
 ```
 
-**計算式**:
-```typescript
-function calculateAgeScore(createdAt: Date): number {
-  const now = new Date();
-  const daysOld = Math.floor((now.getTime() - createdAt.getTime()) / (1000 * 60 * 60 * 24));
-
-  if (daysOld >= 30) return 100;
-  if (daysOld >= 21) return 80;
-  if (daysOld >= 14) return 60;
-  if (daysOld >= 7) return 40;
-  return 20;
-}
-```
-
-##### ステップ3: ステータススコア計算（0-100点）
-```
-- 進行中 (in_progress): 100点（最高優先）
-- 未着手 (todo): 50点
-- 完了 (completed): 0点
-```
-
-**計算式**:
-```typescript
-function calculateStatusScore(status: TaskStatus): number {
-  if (status === 'in_progress') return 100;
-  if (status === 'todo') return 50;
-  return 0;  // completed
-}
-```
-
-##### ステップ4: 総合スコア計算
-
-**加重平均**:
-```
-総合スコア = (期限スコア × 50%) + (経過時間スコア × 20%) + (ステータススコア × 30%)
-```
-
-**計算式**:
-```typescript
-function calculateTotalScore(task: Task): number {
-  const deadlineScore = calculateDeadlineScore(task.dueDate);
-  const ageScore = calculateAgeScore(task.createdAt);
-  const statusScore = calculateStatusScore(task.status);
-
-  return (deadlineScore * 0.5) + (ageScore * 0.2) + (statusScore * 0.3);
-}
-```
-
-##### ステップ5: 重要度分類
-
-**閾値による分類**:
-```
-- 70点以上: high（重要度が高い）
-- 40-70点: medium（重要度が中程度）
-- 40点未満: low（重要度が低い）
-```
-
-**計算式**:
-```typescript
-function estimateImportance(task: Task): TaskImportance {
-  const score = calculateTotalScore(task);
-
-  if (score >= 70) return 'high';
-  if (score >= 40) return 'medium';
-  return 'low';
-}
-```
-
-**完全な実装例**:
-```typescript
-class ImportanceEstimator {
-  estimate(task: Task): TaskImportance {
-    const deadlineScore = this.calculateDeadlineScore(task.dueDate);
-    const ageScore = this.calculateAgeScore(task.createdAt);
-    const statusScore = this.calculateStatusScore(task.status);
-
-    const totalScore = (deadlineScore * 0.5) + (ageScore * 0.2) + (statusScore * 0.3);
-
-    if (totalScore >= 70) return 'high';
-    if (totalScore >= 40) return 'medium';
-    return 'low';
-  }
-
-  private calculateDeadlineScore(dueDate?: Date): number {
-    if (!dueDate) return 20;
-
-    const now = new Date();
-    const daysRemaining = Math.floor((dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-
-    if (daysRemaining < 0) return 100;
-    if (daysRemaining <= 3) return 90;
-    if (daysRemaining <= 7) return 70;
-    if (daysRemaining <= 14) return 50;
-    return 30;
-  }
-
-  private calculateAgeScore(createdAt: Date): number {
-    const now = new Date();
-    const daysOld = Math.floor((now.getTime() - createdAt.getTime()) / (1000 * 60 * 60 * 24));
-
-    if (daysOld >= 30) return 100;
-    if (daysOld >= 21) return 80;
-    if (daysOld >= 14) return 60;
-    if (daysOld >= 7) return 40;
-    return 20;
-  }
-
-  private calculateStatusScore(status: TaskStatus): number {
-    if (status === 'in_progress') return 100;
-    if (status === 'todo') return 50;
-    return 0;
-  }
-}
-```
+たとえば、期限まで24時間以内で期限を過ぎていない、作成直後の `todo` は `90 × 0.5 + 20 × 0.2 + 50 × 0.3 = 64` 点で `medium` です。境界のテストでは期限まで14日と15日、作成から29日と30日、総合点40点と70点の前後を確認します。
 
 ### ステップ6: ユースケース図
 

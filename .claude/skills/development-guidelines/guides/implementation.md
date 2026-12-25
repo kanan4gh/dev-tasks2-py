@@ -4,629 +4,262 @@
 
 ## 言語別の規約(例: TypeScript/JavaScript)
 
+プロジェクトの規約がある場合はそちらを優先します。採用技術は [技術仕様書](../../../../docs/architecture.md)、実装・テストの規約は [開発ガイドライン](../../../../docs/development-guidelines.md) を確認します。
+
 ### 型定義
 
-**組み込み型の使用**:
+公開する関数には引数と戻り値の型を示し、呼び出し側が使える値を明確にします。局所変数には、意図が明らかなら型推論を使います。外部データは受け取る時点で検証し、型が分かってから内部処理へ渡します。
+
+- 配列や辞書は `string[]` や `Record<string, number>` などの組み込み型を使う。
+- 拡張するオブジェクトの契約にはインターフェース、値の候補を表すユニオンには型エイリアスを使う。
+
 ```typescript
-// ✅ 良い例: 組み込み型を使用
-function processItems(items: string[]): Record<string, number> {
-  return items.reduce((acc, item) => {
-    acc[item] = (acc[item] || 0) + 1;
-    return acc;
-  }, {} as Record<string, number>);
-}
+type TaskStatus = 'todo' | 'in_progress' | 'completed';
 
-// ❌ 悪い例: typingモジュールからインポート
-import { List, Dict } from 'typing';
-function processItems(items: List[str]): Dict[str, int] { }
-```
-
-**型注釈の原則**:
-```typescript
-// ✅ 良い例: 明示的な型注釈
-function calculateTotal(prices: number[]): number {
-  return prices.reduce((sum, price) => sum + price, 0);
-}
-
-// ❌ 悪い例: 型推論に頼りすぎる
-function calculateTotal(prices) {  // any型になる
-  return prices.reduce((sum, price) => sum + price, 0);
-}
-```
-
-**インターフェース vs 型エイリアス**:
-```typescript
-// インターフェース: 拡張可能なオブジェクト型
 interface Task {
   id: string;
   title: string;
-  completed: boolean;
+  status: TaskStatus;
 }
 
-// 拡張
-interface ExtendedTask extends Task {
-  importance: string;
+function countOpenTasks(tasks: readonly Task[]): number {
+  return tasks.filter(task => task.status !== 'completed').length;
 }
-
-// 型エイリアス: ユニオン型、プリミティブ型など
-type TaskStatus = 'todo' | 'in_progress' | 'completed';
-type TaskId = string;
-type Nullable<T> = T | null;
 ```
 
 ### 命名規則
 
-**変数・関数**:
-```typescript
-// 変数: camelCase、名詞
-const userName = 'John';
-const taskList = [];
-const isCompleted = true;
+| 対象 | 規約と例 |
+|---|---|
+| 変数・関数 | camelCase。変数は `taskList`、関数は動作を表す `fetchTasks` |
+| 真偽値 | `isCompleted`、`hasPermission`、`shouldRetry`、`canDelete` のように条件が読める名前 |
+| クラス・型 | PascalCase。例は `TaskService`、`TaskRepository`、`TaskStatus` |
+| 定数 | UPPER_SNAKE_CASE。例は `MAX_RETRY_COUNT` |
+| ファイル | 同種の既存ファイルに合わせる。この例ではクラスは `TaskService.ts`、ユーティリティは `formatDate.ts`、コンポーネントは `TaskList.tsx` |
 
-// 関数: camelCase、動詞で始める
-function fetchUserData() { }
-function validateEmail(email: string) { }
-function calculateTotalPrice(items: Item[]) { }
-
-// Boolean: is, has, should, canで始める
-const isValid = true;
-const hasPermission = false;
-const shouldRetry = true;
-const canDelete = false;
-```
-
-**クラス・インターフェース**:
-```typescript
-// クラス: PascalCase、名詞
-class TaskManager { }
-class UserAuthenticationService { }
-
-// インターフェース: PascalCase
-interface TaskRepository { }
-interface UserProfile { }
-
-// 型エイリアス: PascalCase
-type TaskStatus = 'todo' | 'in_progress' | 'completed';
-```
-
-**定数**:
-```typescript
-// UPPER_SNAKE_CASE
-const MAX_RETRY_COUNT = 3;
-const API_BASE_URL = 'https://api.example.com';
-const DEFAULT_TIMEOUT = 5000;
-
-// 設定オブジェクトの場合
-const CONFIG = {
-  maxRetryCount: 3,
-  apiBaseUrl: 'https://api.example.com',
-  defaultTimeout: 5000,
-} as const;
-```
-
-**ファイル名**:
-```typescript
-// クラスファイル: PascalCase
-// TaskService.ts
-// UserRepository.ts
-
-// 関数・ユーティリティ: camelCase
-// formatDate.ts
-// validateEmail.ts
-
-// コンポーネント(React等): PascalCase
-// TaskList.tsx
-// UserProfile.tsx
-
-// 定数: kebab-case または UPPER_SNAKE_CASE
-// api-endpoints.ts
-// ERROR_MESSAGES.ts
-```
+時間・容量など単位がある値は `timeoutMs` のように名前で単位を表します。ドメインの語は用語集と合わせます。
 
 ### 関数設計
 
-**単一責務の原則**:
+計算、表示形式、外部への書き込みなど、変更理由の異なる責務を分けます。引数が多くなるときは、呼び出し側で項目名を示せるオプション型を検討します。
+
 ```typescript
-// ✅ 良い例: 単一の責務
-function calculateTotalPrice(items: CartItem[]): number {
-  return items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+interface TaskListOptions {
+  status?: TaskStatus;
+  limit?: number;
 }
 
-function formatPrice(amount: number): string {
-  return `¥${amount.toLocaleString()}`;
+function selectTasks(tasks: readonly Task[], options: TaskListOptions): Task[] {
+  const matching = options.status
+    ? tasks.filter(task => task.status === options.status)
+    : tasks;
+  return matching.slice(0, options.limit ?? matching.length);
 }
 
-// ❌ 悪い例: 複数の責務
-function calculateAndFormatPrice(items: CartItem[]): string {
-  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  return `¥${total.toLocaleString()}`;
+function taskLabel(task: Task): string {
+  return task.status === 'completed' ? `[完了] ${task.title}` : task.title;
 }
 ```
 
-**関数の長さ**:
-- 目標: 20行以内
-- 推奨: 50行以内
-- 100行以上: リファクタリングを検討
+たとえば `selectTasks(tasks, { status: 'todo', limit: 10 })` は、表示文言を作る処理と切り分けて、選択順や件数だけを検証できます。
 
-**パラメータの数**:
-```typescript
-// ✅ 良い例: オブジェクトでまとめる
-interface CreateTaskOptions {
-  title: string;
-  description?: string;
-  importance?: 'high' | 'medium' | 'low';
-  dueDate?: Date;
-}
+**関数の長さの目安**
 
-function createTask(options: CreateTaskOptions): Task {
-  // 実装
-}
-
-// ❌ 悪い例: パラメータが多すぎる
-function createTask(
-  title: string,
-  description: string,
-  importance: string,
-  dueDate: Date,
-  tags: string[],
-  assignee: string
-): Task {
-  // 実装
-}
-```
+- 目標は20行以内。
+- 推奨は50行以内。
+- 100行以上ではリファクタリングを検討する。
 
 ### エラーハンドリング
 
-**カスタムエラークラス**:
+入力エラー、対象なし、外部処理の失敗を、呼び出し側が区別できる形で表します。エラーを変換するときは原因を保持し、利用者に示す文には対象と修正方法を含めます。
+
 ```typescript
-// エラークラスの定義
-class ValidationError extends Error {
-  constructor(
-    message: string,
-    public field: string,
-    public value: unknown
-  ) {
-    super(message);
-    this.name = 'ValidationError';
-  }
-}
+class TaskReadError extends Error {}
 
-class NotFoundError extends Error {
-  constructor(
-    public resource: string,
-    public id: string
-  ) {
-    super(`${resource} not found: ${id}`);
-    this.name = 'NotFoundError';
-  }
-}
-
-class DatabaseError extends Error {
-  constructor(message: string, public cause?: Error) {
-    super(message);
-    this.name = 'DatabaseError';
-    this.cause = cause;
-  }
-}
-```
-
-**エラーハンドリングパターン**:
-```typescript
-// ✅ 良い例: 適切なエラーハンドリング
-async function getTask(id: string): Promise<Task> {
+async function loadTask(id: string): Promise<Task | null> {
   try {
-    const task = await repository.findById(id);
-
-    if (!task) {
-      throw new NotFoundError('Task', id);
-    }
-
-    return task;
-  } catch (error) {
-    if (error instanceof NotFoundError) {
-      // 予期されるエラー: 適切に処理
-      logger.warn(`タスクが見つかりません: ${id}`);
-      throw error;
-    }
-
-    // 予期しないエラー: ラップして上位に伝播
-    throw new DatabaseError('タスクの取得に失敗しました', error as Error);
-  }
-}
-
-// ❌ 悪い例: エラーを無視
-async function getTask(id: string): Promise<Task | null> {
-  try {
-    return await repository.findById(id);
-  } catch (error) {
-    return null; // エラー情報が失われる
+    return await taskRepository.findById(id);
+  } catch (cause) {
+    throw new TaskReadError('タスクの取得に失敗しました', { cause });
   }
 }
 ```
 
-**エラーメッセージ**:
-```typescript
-// ✅ 良い例: 具体的で解決策を示す
-throw new ValidationError(
-  'タイトルは1-200文字で入力してください。現在の文字数: 250',
-  'title',
-  title
-);
-
-// ❌ 悪い例: 曖昧で役に立たない
-throw new Error('Invalid input');
-```
+この例の `null` はリポジトリが返す「該当なし」です。呼び出し側は `TaskReadError` を取得に失敗した場合として扱えます。ユーザー向けの表示やログにエラーを変換する際は、内部情報や機密値を含めないよう確認します。
 
 ### 非同期処理
 
-**async/await の使用**:
-```typescript
-// ✅ 良い例: async/await
-async function fetchUserTasks(userId: string): Promise<Task[]> {
-  try {
-    const user = await userRepository.findById(userId);
-    const tasks = await taskRepository.findByUserId(user.id);
-    return tasks;
-  } catch (error) {
-    logger.error('タスクの取得に失敗', error);
-    throw error;
-  }
-}
+依存する処理は `await` で順序を表し、互いに独立した少数の処理は `Promise.all` でまとめられます。入力件数が増える処理では、サービス側の制限を確認し、同時実行数を制御します。
 
-// ❌ 悪い例: Promiseチェーン
-function fetchUserTasks(userId: string): Promise<Task[]> {
-  return userRepository.findById(userId)
-    .then(user => taskRepository.findByUserId(user.id))
-    .then(tasks => tasks)
-    .catch(error => {
-      logger.error('タスクの取得に失敗', error);
-      throw error;
-    });
-}
+```typescript
+const project = await projectRepository.findById(projectId);
+const [tasks, members] = await Promise.all([
+  taskRepository.findByProjectId(project.id),
+  memberRepository.findByProjectId(project.id),
+]);
 ```
 
-**並列処理**:
-```typescript
-// ✅ 良い例: Promise.allで並列実行
-async function fetchMultipleUsers(ids: string[]): Promise<User[]> {
-  const promises = ids.map(id => userRepository.findById(id));
-  return Promise.all(promises);
-}
-
-// ❌ 悪い例: 逐次実行
-async function fetchMultipleUsers(ids: string[]): Promise<User[]> {
-  const users: User[] = [];
-  for (const id of ids) {
-    const user = await userRepository.findById(id); // 遅い
-    users.push(user);
-  }
-  return users;
-}
-```
+片方の失敗で結果全体が使えない場合は、呼び出し側に失敗が伝わるようにします。結果を個別に使う場合は、それぞれの失敗時の扱いを決めます。
 
 ## コメント規約
 
 ### ドキュメントコメント
 
-**TSDoc形式**:
+公開 API では、名前や型だけでは伝わらない制約、戻り値、失敗条件を示します。プロジェクトで使う書式に合わせ、入力の単位や副作用が呼び出し側に分かるようにします。
+
 ```typescript
 /**
- * タスクを作成する
- *
- * @param data - 作成するタスクのデータ
- * @returns 作成されたタスク
- * @throws {ValidationError} データが不正な場合
- * @throws {DatabaseError} データベースエラーの場合
- *
- * @example
- * ```typescript
- * const task = await createTask({
- *   title: '新しいタスク',
- *   importance: 'high'
- * });
- * ```
+ * 期限が基準時刻より前のタスクを返す。
+ * @param referenceTime - 判定に使う基準時刻
+ * @returns 期限超過のタスク。該当なしなら空配列
  */
-async function createTask(data: CreateTaskData): Promise<Task> {
-  // 実装
+function overdueTasks(tasks: readonly ScheduledTask[], referenceTime: Date): ScheduledTask[] {
+  return tasks.filter(task => task.dueDate && task.dueDate < referenceTime);
 }
 ```
 
+基準時刻を引数として受け取ると、呼び出し側は同じ時刻で複数の一覧を判定でき、テストでも期限ちょうどのケースを再現できます。
+
 ### インラインコメント
 
-**良いコメント**:
+順序や条件が必要な理由、外部仕様の制約、変更時に守る前提を書きます。対応を追う TODO や FIXME には Issue を添えます。実装変更で古くなったコメントや不要なコメントアウトは整理します。
+
 ```typescript
-// ✅ 理由を説明
-// キャッシュを無効化して最新データを取得
-cache.clear();
-
-// ✅ 複雑なロジックを説明
-// Kadaneのアルゴリズムで最大部分配列和を計算
-// 時間計算量: O(n)
-let maxSoFar = arr[0];
-let maxEndingHere = arr[0];
-
-// ✅ TODO・FIXMEを活用
-// TODO: キャッシュ機能を実装 (Issue #123)
-// FIXME: 大量データでパフォーマンス劣化 (Issue #456)
-// HACK: 一時的な回避策、後でリファクタリング必要
+// 保存に成功した後で一覧キャッシュを消し、次の参照で更新を反映する。
+await repository.save(task);
+taskListCache.clear();
 ```
 
-**悪いコメント**:
+引き継ぎに必要な一時対応は、次のように継続先を伝えます。
+
 ```typescript
-// ❌ コードの内容を繰り返すだけ
-// iを1増やす
-i++;
-
-// ❌ 古い情報
-// このコードは2020年に追加された (不要な情報)
-
-// ❌ コメントアウトされたコード
-// const oldImplementation = () => { ... };  // 削除すべき
+// FIXME(#456): 一括読み込みに切り替えたら、一覧の取得回数を回帰テストで確認する。
 ```
 
 ## セキュリティ
 
 ### 入力検証
 
+API、CLI、ファイルなどから受け取る値は、処理に使う前に型、必須項目、長さ、形式を検証します。許容範囲とエラー時の戻り方を決め、SQL に値を渡すときはパラメータ化したクエリを使います。
+
 ```typescript
-// ✅ 良い例: 厳密な検証
-function validateEmail(email: string): void {
-  if (!email || typeof email !== 'string') {
-    throw new ValidationError('メールアドレスは必須です', 'email', email);
-  }
+function parseTaskTitle(input: unknown): string {
+  if (typeof input !== 'string') throw new Error('タイトルを文字列で入力してください');
 
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(email)) {
-    throw new ValidationError('メールアドレスの形式が不正です', 'email', email);
+  const title = input.trim();
+  const length = [...title].length; // Unicode コードポイント数
+  if (length === 0 || length > 200) {
+    throw new Error('タイトルは1〜200文字で入力してください（Unicode コードポイント）');
   }
-
-  if (email.length > 254) {
-    throw new ValidationError('メールアドレスが長すぎます', 'email', email);
-  }
-}
-
-// ❌ 悪い例: 検証なし
-function validateEmail(email: string): void {
-  // 検証なし
+  return title;
 }
 ```
 
 ### 機密情報の管理
 
+API キーなどの機密情報をコードにハードコードせず、実行環境の設定やプロジェクトで承認された保管先から受け取ります。未設定なら処理開始前に失敗させ、ログ・エラー・テストデータに実値を含めないようにします。
+
 ```typescript
-// ✅ 良い例: 環境変数から読み込み
-import { config } from './config';
-
 const apiKey = process.env.API_KEY;
-if (!apiKey) {
-  throw new Error('API_KEY環境変数が設定されていません');
-}
-
-// ❌ 悪い例: ハードコード
-const apiKey = 'sk-1234567890abcdef'; // 絶対にしない！
+if (!apiKey) throw new Error('API_KEY が設定されていません');
 ```
 
 ## パフォーマンス
 
 ### データ構造の選択
 
-```typescript
-// ✅ 良い例: Mapで O(1) アクセス
-const userMap = new Map(users.map(u => [u.id, u]));
-const user = userMap.get(userId); // O(1)
+同じ一覧を ID で繰り返し検索する処理では、最初に索引を作って再利用します。検索が1回だけの場合は構築コストも比較します。
 
-// ❌ 悪い例: 配列で O(n) 検索
-const user = users.find(u => u.id === userId); // O(n)
+```typescript
+const tasksById = new Map(tasks.map(task => [task.id, task]));
+const selectedTasks = selectedIds.map(id => tasksById.get(id));
 ```
 
 ### ループの最適化
 
-```typescript
-// ✅ 良い例: 不要な計算をループの外に
-const length = items.length;
-for (let i = 0; i < length; i++) {
-  process(items[i]);
-}
+各反復で同じ計算をしている場合は、その結果をループの外で求めます。要素だけを使う処理では `for...of` などで目的を明確にし、計算量や入出力が問題になっている場所を計測して確認します。
 
-// ❌ 悪い例: 毎回lengthを計算
-for (let i = 0; i < items.length; i++) {
-  process(items[i]);
-}
-
-// ✅ より良い: for...ofを使用
-for (const item of items) {
-  process(item);
-}
-```
+ファイルや API から大量に取り込む処理では、1件ずつ参照する経路とまとめて参照する経路で入出力の回数を比較します。まとめる場合も、結果と元の入力の対応を保ちます。
 
 ### メモ化
 
-```typescript
-// 計算結果のキャッシュ
-const cache = new Map<string, Result>();
-
-function expensiveCalculation(input: string): Result {
-  if (cache.has(input)) {
-    return cache.get(input)!;
-  }
-
-  const result = /* 重い計算 */;
-  cache.set(input, result);
-  return result;
-}
-```
+コストが高く、同じ入力で結果が繰り返し使われる処理に適用します。入力をどの値で識別するか、元データの更新時にいつキャッシュを破棄するかを決めます。
 
 ## テストコード
 
+[AGENTS.md の「アプリのテストの置き場」](../../../../AGENTS.md#アプリのテストの置き場) に従います。追加した挙動には、通常の入力、境界の両側、利用者に返すエラーを確認するケースを選びます。
+
 ### テストの構造 (Given-When-Then)
 
+準備、操作、検証を分けると、失敗がどの仕様を指すか読み取れます。入力検証の例では、最大長とその直後を対にして確認します。
+
 ```typescript
-describe('TaskService', () => {
-  describe('create', () => {
-    it('正常なデータでタスクを作成できる', async () => {
-      // Given: 準備
-      const service = new TaskService(mockRepository);
-      const taskData = {
-        title: 'テストタスク',
-        description: 'テスト用の説明',
-      };
+it('200文字のタイトルを受け付ける', () => {
+  // Given
+  const input = 'a'.repeat(200);
 
-      // When: 実行
-      const result = await service.create(taskData);
+  // When
+  const title = parseTaskTitle(input);
 
-      // Then: 検証
-      expect(result).toBeDefined();
-      expect(result.id).toBeDefined();
-      expect(result.title).toBe('テストタスク');
-      expect(result.description).toBe('テスト用の説明');
-      expect(result.createdAt).toBeInstanceOf(Date);
-    });
+  // Then
+  expect(title).toBe(input);
+});
 
-    it('タイトルが空の場合ValidationErrorをスローする', async () => {
-      // Given: 準備
-      const service = new TaskService(mockRepository);
-      const invalidData = { title: '' };
+it('201文字のタイトルを拒否する', () => {
+  const input = 'a'.repeat(201);
 
-      // When/Then: 実行と検証
-      await expect(
-        service.create(invalidData)
-      ).rejects.toThrow(ValidationError);
-    });
-  });
+  expect(() => parseTaskTitle(input)).toThrow('タイトルは1〜200文字');
 });
 ```
 
 ### モックの作成
 
-```typescript
-// ✅ 良い例: インターフェースに基づくモック
-const mockRepository: TaskRepository = {
-  save: jest.fn(),
-  findById: jest.fn(),
-  findAll: jest.fn(),
-  delete: jest.fn(),
-};
+保存や通信などの依存をインターフェース経由で差し替え、ケースごとに必要な応答を設定します。たとえばタスク取得なら、次の分岐を別々のケースで確認します。
 
-// テストごとに動作を設定
-beforeEach(() => {
-  mockRepository.findById = jest.fn((id) => {
-    if (id === 'existing-id') {
-      return Promise.resolve(mockTask);
-    }
-    return Promise.resolve(null);
-  });
-});
-```
+| 依存の応答 | 確認する結果 |
+|---|---|
+| 対象のデータを返す | 取得結果が呼び出し側に渡る |
+| 対象がなく `null` を返す | 対象なしとして扱われる |
+| 接続エラーで失敗する | 接続エラーを原因とする取得エラーが伝わる |
+
+共有モックの呼び出し履歴や応答設定は各テストで初期化します。
 
 ## リファクタリング
 
 ### マジックナンバーの排除
 
+制約や単位のある値を定数にし、利用箇所で意味を読めるようにします。関連する境界テストも、変更すべき制約と固定して検証する挙動が分かるようにします。
+
 ```typescript
-// ✅ 良い例: 定数を定義
 const MAX_RETRY_COUNT = 3;
-const RETRY_DELAY_MS = 1000;
-
-for (let i = 0; i < MAX_RETRY_COUNT; i++) {
-  try {
-    return await fetchData();
-  } catch (error) {
-    if (i < MAX_RETRY_COUNT - 1) {
-      await sleep(RETRY_DELAY_MS);
-    }
-  }
-}
-
-// ❌ 悪い例: マジックナンバー
-for (let i = 0; i < 3; i++) {
-  try {
-    return await fetchData();
-  } catch (error) {
-    if (i < 2) {
-      await sleep(1000);
-    }
-  }
-}
+const RETRY_DELAY_MS = 1_000;
 ```
 
 ### 関数の抽出
 
+検証、計算、永続化を一つの関数で行っている場合は、それぞれの責務が読み取れる境界で切り出します。外部への書き込み順や例外の扱いを保てることを確認します。
+
 ```typescript
-// ✅ 良い例: 関数を抽出
-function processOrder(order: Order): void {
+async function placeOrder(order: Order): Promise<void> {
   validateOrder(order);
-  calculateTotal(order);
-  applyDiscounts(order);
-  saveOrder(order);
-}
-
-function validateOrder(order: Order): void {
-  if (!order.items || order.items.length === 0) {
-    throw new ValidationError('商品が選択されていません', 'items', order.items);
-  }
-}
-
-function calculateTotal(order: Order): void {
-  order.total = order.items.reduce(
-    (sum, item) => sum + item.price * item.quantity,
-    0
-  );
-}
-
-// ❌ 悪い例: 長い関数
-function processOrder(order: Order): void {
-  if (!order.items || order.items.length === 0) {
-    throw new ValidationError('商品が選択されていません', 'items', order.items);
-  }
-
-  order.total = order.items.reduce(
-    (sum, item) => sum + item.price * item.quantity,
-    0
-  );
-
-  if (order.coupon) {
-    order.total -= order.total * order.coupon.discountRate;
-  }
-
-  repository.save(order);
+  const total = calculateOrderTotal(order);
+  await orderRepository.save({ ...order, total });
 }
 ```
 
 ## チェックリスト
 
-実装完了前に確認:
+### 実装前
 
-### コード品質
-- [ ] 命名が明確で一貫している
-- [ ] 関数が単一の責務を持っている
-- [ ] マジックナンバーがない
-- [ ] 型注釈が適切に記載されている
-- [ ] エラーハンドリングが実装されている
+- [ ] プロジェクトの規約・用語と、近い実装の命名・型・責務を確認した
+- [ ] 入力の境界、機密情報、失敗時の挙動、必要なテストを確認した
 
-### セキュリティ
-- [ ] 入力検証が実装されている
-- [ ] 機密情報がハードコードされていない
-- [ ] SQLインジェクション対策がされている
+### 実装後
 
-### パフォーマンス
-- [ ] 適切なデータ構造を使用している
-- [ ] 不要な計算を避けている
-- [ ] ループが最適化されている
-
-### テスト
-- [ ] ユニットテストが書かれている
-- [ ] テストがパスする
-- [ ] エッジケースがカバーされている
-
-### ドキュメント
-- [ ] 関数・クラスにTSDocコメントがある
-- [ ] 複雑なロジックにコメントがある
-- [ ] TODOやFIXMEが記載されている(該当する場合)
-
-### ツール
-- [ ] Lintエラーがない
-- [ ] 型チェックがパスする
-- [ ] フォーマットが統一されている
+- [ ] 入力検証、SQL のパラメータ化、機密情報の取り扱いを確認した
+- [ ] 型とエラー処理、不要な計算、前提を説明するコメントを確認した
+- [ ] 正常系・境界・エラーのテストを実行した
+- [ ] [AGENTS.md の「品質ゲートと実機受け入れ」](../../../../AGENTS.md#品質ゲートと実機受け入れ) に従って検証した
 
 ## LLM向け定義ファイルの記述規約
 

@@ -7,7 +7,6 @@ ROOT = Path(__file__).parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "local-quality-gate.yml"
 # 品質ゲート全体を実行するのに steering lint だけを指して見えた旧名(uroboros-neo#57)
 LEGACY_WORKFLOW = ROOT / ".github" / "workflows" / "steering-lint.yml"
-PR_TEMPLATE = ROOT / ".github" / "pull_request_template.md"
 
 
 def workflow_text() -> str:
@@ -32,18 +31,3 @@ def test_workflow_calls_single_local_quality_gate_entrypoint() -> None:
     assert "run: uv run ruff" not in text
     assert "run: uv run basedpyright" not in text
     assert "run: python3 scripts/steering_lint.py" not in text
-
-
-def test_workflow_warns_that_it_is_optional_and_manual() -> None:
-    first_line = workflow_text().splitlines()[0].lower()
-    assert "optional" in first_line
-    assert "manual" in first_line
-
-
-def test_pr_template_requires_local_and_interactive_evidence() -> None:
-    text = PR_TEMPLATE.read_text(encoding="utf-8")
-    assert "scripts/local_quality_gate.py" in text
-    assert "実行日時" in text
-    assert "対話型実機受け入れ" in text
-    assert "記録へのリンク" in text
-    assert "GitHub Actionsを必須" in text

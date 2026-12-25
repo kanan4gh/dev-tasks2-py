@@ -32,7 +32,7 @@ PR前の必須入口は次です。
 uv run python3 scripts/local_quality_gate.py
 ```
 
-GitHub Actionsは`workflow_dispatch`だけの任意ミラーで、PRやpushでは自動起動しません。LLMのUI・権限・応答終了非ブロックは`docs/procedures/harness-acceptance.md`に従い、対話型IDE / CLIで確認します。標準受け入れに従量課金型headless modeを使いません。
+GitHub Actionsは`workflow_dispatch`だけの任意ミラーで、PRやpushでは自動起動しません。ハーネスの権限やフックなどの設定を変えたときは、add-feature手順ステップ4の「人の確認」に従い、対話型IDE / CLIで確認します。従量課金型headless modeを使いません。
 
 ## 前提条件
 
@@ -95,6 +95,8 @@ uv・ruff・basedpyright はハーネスの道具で、プロダクトの技術�
 ---
 
 ## 開発者（ハーネスエンジニア）向け
+
+正典の `AGENTS.md` を変えたら、先頭の `UPDATED` の日付と理由を更新します。各プロジェクトへは `docs/procedures/derived-project-rollout.md` の同期で届けます。
 
 各環境のカスタマイズは`.claude/README.md`、`.codex/README.md`、`.kiro/README.md`を参照してください。
 

@@ -7,7 +7,7 @@
 # 汎用層（AIエージェントとの協働原則）
 
 <!-- SOURCE: github.com/kanan4gh/platform-harness -->
-<!-- UPDATED: 2026-12-11 (本書全体がハーネスゾーンになり同期で丸ごと届くため、汎用層だけを手でコピーする前提の移植時のコメントを消した) -->
+<!-- UPDATED: 2026-12-24 (末尾の「補足」から、まれな場面の説明を外した。併用規約は「ハーネスの併用規約」に残した) -->
 
 ## スペック駆動開発の基本原則
 
@@ -25,7 +25,7 @@
 
 ### 重要なルール
 
-#### ドキュメント作成時
+#### 永続ドキュメント作成時
 
 **1ファイルずつ作成し、必ずユーザーの承認を得てから次に進む**
 
@@ -73,11 +73,11 @@ steering 手順の実体は `docs/procedures/steering.md`(テンプレートは 
 
 #### 品質ゲートと実機受け入れ
 
-- **必須の正**: `uv run python3 scripts/local_quality_gate.py`で、テスト・lint・型検査・steering規律・外部有料自動化の再混入と、派生ではハーネスのファイルが取り込んだリリースと同一であること(`docs/procedures/derived-customization.md` の「ハーネスゾーンの同一性の検査」)をローカル検証する(外部自動化の方針と検査範囲の正は `docs/external-automation-policy.md`)
+- **必須の正**: `uv run python3 scripts/local_quality_gate.py`で、テスト・lint・型検査・steering規律と、派生ではハーネスのファイルが取り込んだリリースと同一であること(`docs/procedures/derived-customization.md` の「ハーネスゾーンの同一性の検査」)をローカル検証する(外部自動化の方針の正は `docs/external-automation-policy.md`)
 - **作業状態**: tasklist.mdの`active / paused / complete`をsteering手順で遷移する。通常の応答終了は状態変更ではなく、意図的な中断だけを`paused`と中断記録で表す
 - **通常/完了lint**: 作業中は通常lintが正当な未完了を許容し、PR前のローカル品質ゲートは明示対象だけ`complete`を要求する
 - **GitHub Actions**: 自動起動しない任意の手動ミラーであり、成功をPR完了の必須証拠にしない
-- **実機受け入れ**: `docs/procedures/harness-acceptance.md`に従い、利用許可済みのIDEまたは対話型CLIで行う。従量課金型LLM headless modeを標準受け入れに使わない
+- **実機での確認**: LLMの判断やハーネスの画面・権限の確認は、利用許可済みのIDEまたは対話型CLIで行う(いつ何を見るかはadd-feature手順の「人の確認」)。従量課金型LLM headless modeを使わない
 - Stopフックによる応答終了ブロックは使わない。各ハーネスの差にかかわらず、状態遷移スクリプトとローカル品質ゲートを決定論的な共通経路とする
 
 ## ディレクトリ構造
@@ -178,7 +178,7 @@ SDDプロセスの各手順(steering / distill / add-feature / review-docs / val
 
 ## ハーネスの道具（固定）
 
-ハーネス自身(`scripts/`・`tests/`・各アダプタのフック)を動かす道具である。プロダクトの技術スタックにかかわらず残し、書き換えない。プロダクトが Python 以外でも、`pyproject.toml` の dev 依存・`uv.lock`・`scripts/` を削除しない。
+ハーネス自身(`scripts/`・`tests/`)を動かす道具である。プロダクトの技術スタックにかかわらず残し、書き換えない。プロダクトが Python 以外でも、`pyproject.toml` の dev 依存・`uv.lock`・`scripts/` を削除しない。
 
 - Python 3.12
 - パッケージマネージャー: uv
@@ -195,16 +195,15 @@ uv run pytest        # テスト実行
 uv run ruff check .  # リント
 uv run basedpyright  # 型チェック
 python3 scripts/steering_lint.py  # ステアリング規律lint
-python3 scripts/metered_automation_lint.py  # 外部有料自動化lint
 python3 scripts/harness_checksum_lint.py  # ハーネスのファイルの同一性(派生。正典ではスキップ)
 uv run python3 scripts/local_quality_gate.py  # 必須の単一ローカル品質ゲート
 ```
 
 ## アプリのテストの置き場
 
-`tests/` 直下の `adapters/`・`automation/`・`hooks/`・`lint/`・`procedures/`・`scripts/` は、ハーネスのテストが使う。同期で正典の内容に置き換わるため、アプリのテストを混ぜない。
+`tests/` 直下の `adapters/`・`automation/`・`lint/`・`procedures/` は、ハーネスのテストが使う。同期で正典の内容に置き換わるため、アプリのテストを混ぜない。
 
-**Python のアプリのテストは `tests/app/` に置く。** 種類で分けるときは、その下に作る(例: `tests/app/unit/`、`tests/app/integration/`)。品質ゲートの pytest・ruff・basedpyright と、外部有料自動化 lint の対象になる。
+**Python のアプリのテストは `tests/app/` に置く。** 種類で分けるときは、その下に作る(例: `tests/app/unit/`、`tests/app/integration/`)。品質ゲートの pytest・ruff・basedpyright の対象になる。
 
 - **`conftest.py` は `tests/app/` 以下に置く**。`tests/` 直下に置くと、fixture や hook がハーネスのテストにも効く
 - **`tests/app/` 以下に `__init__.py` を置かない**。置くと、テストが `app` パッケージとして import され、プロダクトの `app` パッケージと衝突することがある
@@ -222,40 +221,10 @@ Python 以外のテストは、その言語の標準の配置でよい(ハーネ
 - `gh release create` でGitHub Releaseを作成
 - リリース前に関連 GitHub Issues をクローズする（`gh issue close <番号>`）
 
----
+## ハーネスの併用規約
 
-# 補足：この文書の運用方法
+使うハーネスを足す・換えるときも、本書は変えず、アダプタを追加・調整する(`docs/harness-guide.md` の「ハーネスの選択」)。併用するときは次に従う。
 
-AGENTS.mdはSDDプロセスの正典であり、汎用層と「ハーネスの道具と運用」からなります。ハーネスの内容だけを持ち、プロジェクトの内容(プロダクトの情報・技術スタック)は本書に書かず、永続的ドキュメント(`docs/`。概要はPRD、技術スタックは `docs/architecture.md`)に書きます。ハーネス固有の運用差分は各ハーネスのアダプタファイル(Claude Code の `CLAUDE.md` 等)が定義します。状況に応じて以下のように運用してください。
-
-### 新しいプロダクトを始めるとき
-
-1. このテンプレートリポジトリを "Use this template" で複製する
-2. **本書はそのまま残す**。プロダクトの情報は本書に書かない
-3. `/setup-project` で永続的ドキュメントを作る（対話的に6つ作成。プロダクトの概要はPRDに書く）
-4. `/add-feature [機能]` で機能実装。プロダクトの道具の設定(依存・設定ファイル・`.devcontainer/` 等)は、それを初めて使う機能の作業に含める(独立の切り替えの作業はしない。`docs/procedures/add-feature.md` の「プロダクトの道具の導入」)
-
-### 技術スタックを変更するとき
-
-- `docs/architecture.md` の技術スタックを更新し、関連ファイル(`pyproject.toml`、`.devcontainer/`、`.mcp.json.example` 等)は、その変更を使う機能の作業で直す(`docs/procedures/add-feature.md` の「プロダクトの道具の導入」)
-- 本書(「ハーネスの道具」と「ハーネスの必須コマンド」を含む)は変えない
-
-### ハーネスを換装・併用するとき
-
-- 本書(正典)は変更しない。使用するハーネスのアダプタ(Claude Code: `CLAUDE.md`+`.claude/`、Codex: `.codex/`+`.agents/skills/`、Kiro: `.kiro/`)を追加・調整する(換装の構想と経緯は [platform-harnessのharness-swap.md](https://github.com/kanan4gh/platform-harness/blob/main/docs/ideas/harness-swap.md) を参照)
-- **併用規約**:
-  - 使用ハーネスは tasklist.md の作業状態に記録する。作業の途中でハーネスを切り替えるときは、`pause` と `resume` を経て作業履歴に残す(蒸留時にハーネス差を分析するため)
-  - 成果物(`.steering/` のステアリングファイル(3ファイル)・tasklist更新形式)は手順書とテンプレートが固定しており、どのハーネスでも同一ステアリングを継続できる
-  - 編集中のtasklistリマインドはClaude Codeのみ。他ハーネスではリアルタイム更新を自律的に徹底する。中断・再開・完了は全ハーネスで同じ状態遷移スクリプトを使い、ローカル品質ゲートを共通の最終ゲートとする
-
-### 本書を更新したとき（スペック駆動開発の原則を改善した等）
-
-1. `platform-harness` リポジトリを更新する
-2. 各プロジェクトのAGENTS.mdを同期する(`docs/procedures/derived-project-rollout.md`)
-3. `UPDATED` の日付を更新して同期済みであることを記録する
-
-### チームで使うとき
-
-- 本書は `platform-harness` リポジトリを正典として共有する
-- プロダクトの情報と技術スタック(永続的ドキュメント)は各リポジトリで管理する
-- 新メンバーは `platform-harness` から本書をコピーしてプロジェクトに参加する
+- 使用ハーネスは tasklist.md の作業状態に記録する。作業の途中でハーネスを切り替えるときは、`pause` と `resume` を経て作業履歴に残す(蒸留時にハーネス差を分析するため)
+- tasklistの更新を促す機構はない。どのハーネスでもリアルタイム更新を自律的に徹底する
+- 中断・再開・完了は全ハーネスで同じ状態遷移スクリプトを使い、ローカル品質ゲートを共通の最終ゲートとする

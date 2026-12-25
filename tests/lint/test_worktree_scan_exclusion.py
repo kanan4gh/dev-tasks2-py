@@ -18,13 +18,13 @@ ROOT = Path(__file__).parents[2]
 IGNORED_PATHS = (
     ".claude/worktrees/",
     ".claude/worktrees/feature+example/scripts/steering_lint.py",
-    ".claude/worktrees/feature+example/tests/lint/test_metered_automation_lint.py",
+    ".claude/worktrees/feature+example/scripts/tests/test_steering_lint.py",
     ".claude/worktrees/feature+example/.steering/20260101-example/tasklist.md",
 )
 # 過剰無視の検出用。`.claude/` 直下の管理対象は走査され続けなければならない
 TRACKED_PATHS = (
     ".claude/commands/add-feature.md",
-    ".claude/hooks/remind_tasklist_update.py",
+    ".claude/hooks/.gitkeep",
     ".claude/README.md",
 )
 

@@ -10,7 +10,7 @@ SDDプロセスの正典は AGENTS.md にある(下記でインポート)。本�
 
 ## 承認確認
 
-AGENTS.md の承認フロー(ドキュメント作成時)は **AskUserQuestionツール**(選択肢: 承認して次へ/修正を指示する/スキップ)で実施する。AskUserQuestionが使えない場合は、AGENTS.md 正文のテキスト方式で明確に伝えて待機する。計画承認(add-featureワークフローの承認ゲート)はプランモード(ExitPlanMode)を優先し、フォールバックはAskUserQuestion(定義は `.claude/commands/add-feature.md`)。
+AGENTS.md の承認フロー(永続ドキュメント作成時)は **AskUserQuestionツール**(選択肢: 承認して次へ/修正を指示する/スキップ)で実施する。AskUserQuestionが使えない場合は、AGENTS.md 正文のテキスト方式で明確に伝えて待機する。計画承認(add-featureワークフローの承認ゲート)はプランモード(ExitPlanMode)を優先し、フォールバックはAskUserQuestion(定義は `.claude/commands/add-feature.md`)。
 
 ## steering / distill の呼び出し
 
@@ -39,6 +39,6 @@ MCP サーバーは LLM の「ツール層」として、外部システムへ�
 
 以下はプロンプトではなく機構で強制される(詳細は `.claude/README.md`):
 
-- **フック**: Stopフックは使わず、実装編集が続いた際のtasklist更新リマインド(PostToolUseフック)だけを非強制で使う
+- **フック**: Stopフックは登録しない(テストで確かめる)。配布時の設定には、ほかのフックの登録もない
 - **状態遷移**: 明示的な中断・再開・完了は`python3 scripts/steering_state.py pause / resume / finish`で記録する
 - **パーミッション**: 読み取り・検証系のみ自動、書き込み系は都度確認(settings.json)

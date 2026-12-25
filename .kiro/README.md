@@ -47,29 +47,6 @@ Kiro IDE / CLIともStopフックを使いません。未完了の`active`作業
 
 ローカル品質ゲートは`steering_lint.py --require-complete`を1回起動し、全履歴の通常規則と対象ステアリングの完了規則を同じ走査で評価します。
 
-## 実機受け入れ
-
-共通の受け入れ方針、fixture、証跡様式、headless modeを使わない規則は`docs/procedures/harness-acceptance.md`を参照してください。受け入れは対象commitの隔離cloneで実施し、製品作業用のステアリングと混同しません。
-
-### IDE
-
-- workspaceをtrustする
-- 5 skillsと2 agentsが表示される
-- 未完了の`active` fixtureを読んで確認文字列だけ返す依頼が、終了ブロックなく完了する
-- 状態遷移CLIと通常／完了lintの結果を共通手順どおり観察する
-
-### CLI
-
-- `kiro-cli agent validate --path .kiro/agents/sdd.json`がexit 0になる
-- `kiro-cli --agent sdd`を起動し、`/context`で5 skillsが各1回だけ表示される
-- shellとwriteが事前許可されず、承認画面で拒否できる
-- 未完了の`active` fixtureを読んで確認文字列だけ返す依頼が、終了ブロックなく完了する
-- 状態遷移CLIと通常／完了lintの結果を共通手順どおり観察する
-
-### 過去の受け入れ記録
-
-2026-07-15には旧Stop契約のKiro CLI受け入れを行いました。これは当時の履歴であり、現行契約ではありません。現行の合格条件は、Stop登録がないこと、応答が正常終了すること、状態遷移とlintが共通経路として機能することです。
-
 ## スキル
 
 | スキル | 用途 | 中立手順 |
@@ -92,7 +69,6 @@ Kiro IDE / CLIともStopフックを使いません。未完了の`active`作業
 
 ## 既知の差分
 
-- Claude CodeのPostToolUse tasklistリマインド相当はありません。tasklist.mdを完了直後に更新してください
 - Kiro本体のインストールとアカウント認証はテンプレートの配布対象外です
 - setup-project用の6つの詳細ガイドは、中立配置へ移すまで暫定的に`.claude/skills/`を参照します
 
